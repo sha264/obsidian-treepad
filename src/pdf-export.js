@@ -5,11 +5,24 @@ import {
   setStrokingColor, setTextMatrix, setTextRenderingMode, showText
 } from 'pdf-lib';
 
+/** @type {CanvasRenderingContext2D | null} */
+let colorContext = null;
+
+/**
+ * Converts any CSS color the tree uses, including Obsidian's oklch() and translucent colors, to the sRGB
+ * color it shows on the white page, the same way the PNG export composites it.
+ * @param {string} value
+ */
 function pdfColor(value) {
-  const channels = value.startsWith('#')
-    ? value.slice(1).match(/../g).map(channel => parseInt(channel, 16))
-    : value.match(/[\d.]+/g).slice(0, 3).map(Number);
-  return rgb(...channels.map(channel => channel / 255));
+  colorContext ??= Object.assign(document.createElement('canvas'), {width: 1, height: 1})
+    .getContext('2d', {willReadFrequently: true});
+  if (!colorContext) throw new Error('Canvas is unavailable');
+  colorContext.fillStyle = '#fff';
+  colorContext.fillRect(0, 0, 1, 1);
+  colorContext.fillStyle = value;
+  colorContext.fillRect(0, 0, 1, 1);
+  const [red, green, blue] = colorContext.getImageData(0, 0, 1, 1).data;
+  return rgb(red / 255, green / 255, blue / 255);
 }
 
 async function embedFont(pdf, page, loadFont, name) {

@@ -1,6 +1,6 @@
 {
   "name": "obsidian-treepad",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Edit the active Markdown note as a synchronized tree.",
   "private": true,
   "type": "module",
