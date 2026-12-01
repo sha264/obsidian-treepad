@@ -2,9 +2,9 @@
 
 **11 downloads** as of 2026-12-01 21:01:14 UTC.
 
-![Cumulative downloads over the past 30 days (UTC)](downloads.svg)
+![Cumulative downloads from the available readings, up to 30 days (UTC)](downloads.svg)
 
-![Daily download changes over the past 30 days (UTC)](daily-downloads.svg)
+![Daily download changes from the available readings, up to 30 days (UTC)](daily-downloads.svg)
 
 [Cumulative CSV](downloads.csv) · [Per-version CSV](downloads-by-version.csv) · [Collection runs](https://github.com/sha264/obsidian-treepad/actions/workflows/download-stats.yml)
 
