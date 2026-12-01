@@ -7,6 +7,7 @@ const csvHeader = 'observed_at_utc,downloads\n';
 const versionCsvHeader = 'observed_at_utc,version,downloads\n';
 const hourMs = 60 * 60 * 1000;
 const dayMs = 24 * hourMs;
+const collectionIntervalHours = 2;
 const chartDays = 30;
 const hour = time => Math.floor(time / hourMs);
 
@@ -92,7 +93,7 @@ function renderCumulativeChart(history) {
   const path = [];
   const markers = [];
   for (const [index, point] of points.entries()) {
-    const joinsPrevious = index > 0 && hour(point.time) - hour(points[index - 1].time) === 1;
+    const joinsPrevious = index > 0 && hour(point.time) - hour(points[index - 1].time) <= collectionIntervalHours;
     const cx = x(point.time);
     const cy = y(point.downloads);
     path.push(`${joinsPrevious ? 'L' : 'M'}${cx} ${cy}`);
@@ -155,7 +156,7 @@ function renderReadme(history) {
 
 Each observation sums the GitHub download counters for \`main.js\` across all published [releases](https://github.com/${repository}/releases), including prereleases. The counters include updates and direct GitHub downloads. Deleted or replaced assets can reduce the total.
 
-GitHub Actions is scheduled at minute 17 of every hour. The timestamps record when the API was read, in UTC. Daily changes compare the readings from the 23:00 UTC hour on two consecutive days. A missing reading leaves a gap.
+GitHub Actions is scheduled every two hours at minute 17 of odd-numbered UTC hours. The timestamps record when the API was read, in UTC. Daily changes compare the readings from the 23:00 UTC hour on two consecutive days. A missing reading leaves a gap.
 
 ## Latest observations
 
