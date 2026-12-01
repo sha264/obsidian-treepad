@@ -105,6 +105,8 @@ uncommon forms of bare URLs may stay plain text.
 
 ## Development
 
+[Download history](https://github.com/sha264/obsidian-treepad/tree/download-stats) shows hourly GitHub release download counts.
+
 The plugin shares its Markdown parser and tree interface with the [Treepad web app](https://treepad.pages.dev/),
 and this repository is exported from that shared source. Bug reports and ideas are welcome as
 [issues](https://github.com/sha264/obsidian-treepad/issues). Pull requests are not accepted, because each
