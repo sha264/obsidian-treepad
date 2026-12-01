@@ -1,36 +1,40 @@
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {access, appendFile, mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const repository = 'sha264/obsidian-treepad';
 const csvHeader = 'observed_at_utc,downloads\n';
+const versionCsvHeader = 'observed_at_utc,version,downloads\n';
 const hourMs = 60 * 60 * 1000;
-const chartWindowMs = 30 * 24 * hourMs;
+const dayMs = 24 * hourMs;
+const chartDays = 30;
+const hour = time => Math.floor(time / hourMs);
 
-export async function fetchDownloadTotal(fetchPage = fetch) {
+export async function fetchDownloads(fetchPage = fetch) {
   const headers = {Accept: 'application/vnd.github+json'};
   if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-  let total = 0;
-  let foundAsset = false;
+  const downloadsByVersion = new Map();
   for (let page = 1; ; page++) {
     const url = `https://api.github.com/repos/${repository}/releases?per_page=100&page=${page}`;
     const response = await fetchPage(url, {headers, signal: AbortSignal.timeout(20_000)});
     if (!response.ok) throw new Error(`GitHub Releases API returned HTTP ${response.status} on page ${page}`);
     const releases = await response.json();
     for (const release of releases) {
-      if (release.draft || release.prerelease) continue;
+      if (release.draft) continue;
       const asset = release.assets.find(({name}) => name === 'main.js');
       if (!asset) continue;
+      if (typeof release.tag_name !== 'string' || !release.tag_name || downloadsByVersion.has(release.tag_name)) {
+        throw new Error(`Invalid or duplicate release tag on page ${page}`);
+      }
       if (!Number.isSafeInteger(asset.download_count) || asset.download_count < 0) {
         throw new Error(`Invalid main.js download count for release ${release.tag_name}`);
       }
-      total += asset.download_count;
-      foundAsset = true;
+      downloadsByVersion.set(release.tag_name, asset.download_count);
     }
     if (!response.headers.get('link')?.includes('rel="next"')) break;
   }
-  if (!foundAsset || !Number.isSafeInteger(total)) throw new Error('No valid main.js download total');
-  return total;
+  if (!downloadsByVersion.size) throw new Error('No main.js release assets found');
+  return downloadsByVersion;
 }
 
 function readHistory(csv) {
@@ -50,16 +54,41 @@ function readHistory(csv) {
   return history;
 }
 
-function renderChart(history) {
+function chartX(start, end) {
+  return time => (84 + 772 * (time - start) / (end - start)).toFixed(2);
+}
+
+function chartY(min, max) {
+  return count => (216 - 174 * (count - min) / (max - min)).toFixed(2);
+}
+
+function chartSvg(title, label, start, end, x, y, ticks, series) {
+  const dates = [start, (start + end) / 2, end].map(time =>
+    `<text x="${x(time)}" y="242" text-anchor="middle">${new Date(time).toISOString().slice(0, 10)}</text>`);
+  const grid = [...new Set(ticks)].map(count =>
+    `<path d="M84 ${y(count)}H856" fill="none" stroke="#d0d7de"/><text x="75" y="${y(count)}" dy=".35em" text-anchor="end">${count}</text>`);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="940" height="270" viewBox="0 0 940 270" role="img" aria-labelledby="title">
+  <title id="title">${title}</title>
+  <rect width="940" height="270" rx="8" fill="#fff"/>
+  <g fill="#24292f" font-family="system-ui,sans-serif" font-size="13">
+    <text x="84" y="26" font-weight="600">${label}</text>
+    ${grid.join('\n    ')}
+    ${dates.join('\n    ')}
+    ${series}
+  </g>
+</svg>
+`;
+}
+
+function renderCumulativeChart(history) {
   const end = history.at(-1).time;
-  const start = end - chartWindowMs;
+  const start = end - chartDays * dayMs;
   const points = history.filter(({time}) => time >= start);
   const counts = points.map(({downloads}) => downloads);
   const min = Math.max(0, Math.min(...counts) - 1);
   const max = Math.max(...counts) + 1;
-  const x = time => (84 + 772 * (time - start) / chartWindowMs).toFixed(2);
-  const y = count => (216 - 174 * (count - min) / (max - min)).toFixed(2);
-  const hour = time => Math.floor(time / hourMs);
+  const x = chartX(start, end);
+  const y = chartY(min, max);
   const path = [];
   const markers = [];
   for (const [index, point] of points.entries()) {
@@ -69,23 +98,45 @@ function renderChart(history) {
     path.push(`${joinsPrevious ? 'L' : 'M'}${cx} ${cy}`);
     if (!joinsPrevious || index === points.length - 1) markers.push(`<circle cx="${cx}" cy="${cy}" r="3"/>`);
   }
-  const dates = [start, start + chartWindowMs / 2, end].map(time =>
-    `<text x="${x(time)}" y="242" text-anchor="middle">${new Date(time).toISOString().slice(0, 10)}</text>`);
-  const ticks = new Set([min, Math.round((min + max) / 2), max]);
-  const grid = [...ticks].map(count =>
-    `<path d="M84 ${y(count)}H856" fill="none" stroke="#d0d7de"/><text x="75" y="${y(count)}" dy=".35em" text-anchor="end">${count}</text>`);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="940" height="270" viewBox="0 0 940 270" role="img" aria-labelledby="title">
-  <title id="title">Cumulative Treepad downloads over the last 30 days (UTC)</title>
-  <rect width="940" height="270" rx="8" fill="#fff"/>
-  <g fill="#24292f" font-family="system-ui,sans-serif" font-size="13">
-    <text x="84" y="26" font-weight="600">Downloads</text>
-    ${grid.join('\n    ')}
-    ${dates.join('\n    ')}
-  </g>
-  <path d="${path.join(' ')}" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
-  <g fill="#0969da">${markers.join('')}</g>
-</svg>
-`;
+  const series = `<path d="${path.join(' ')}" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
+    <g fill="#0969da">${markers.join('')}</g>`;
+  return chartSvg('Cumulative Treepad downloads over the last 30 days (UTC)', 'Cumulative downloads (UTC)',
+    start, end, x, y, [min, Math.round(min + (max - min) / 2), max], series);
+}
+
+export function dailyChanges(history) {
+  const closingReadings = history.filter(({time}) => hour(time) % 24 === 23);
+  const changes = [];
+  for (const [index, reading] of closingReadings.entries()) {
+    const previous = closingReadings[index - 1];
+    if (previous && hour(reading.time) - hour(previous.time) === 24) {
+      const time = Math.floor(reading.time / dayMs) * dayMs;
+      changes.push({time, downloads: reading.downloads - previous.downloads});
+    }
+  }
+  return changes;
+}
+
+function renderDailyChart(history) {
+  const end = Math.floor(history.at(-1).time / dayMs) * dayMs + dayMs;
+  const start = end - chartDays * dayMs;
+  const changes = dailyChanges(history.filter(({time}) => time >= start - dayMs));
+  const counts = changes.map(({downloads}) => downloads);
+  const min = Math.min(0, ...counts);
+  const max = Math.max(1, ...counts);
+  const x = chartX(start, end);
+  const y = chartY(min, max);
+  const zero = Number(y(0));
+  const bars = changes.filter(({time}) => time >= start).map(({time, downloads}) => {
+    const top = Math.min(zero, Number(y(downloads)));
+    const height = Math.max(2, Math.abs(Number(y(downloads)) - zero));
+    const color = downloads < 0 ? '#bc4c00' : '#0969da';
+    return `<rect x="${Number(x(time + dayMs / 2)) - 7}" y="${top}" width="14" height="${height}" fill="${color}"><title>${new Date(time).toISOString().slice(0, 10)} UTC: ${downloads}</title></rect>`;
+  });
+  const series = bars.length ? bars.join('\n    ') :
+    '<text x="470" y="128" text-anchor="middle">Waiting for two consecutive daily readings</text>';
+  return chartSvg('Daily change in Treepad downloads over the last 30 days (UTC)', 'Daily change (UTC)',
+    start, end, x, y, [min, 0, max], series);
 }
 
 function renderReadme(history) {
@@ -98,11 +149,13 @@ function renderReadme(history) {
 
 ![Cumulative downloads over the past 30 days (UTC)](downloads.svg)
 
-[Full CSV history](downloads.csv) · [Collection runs](https://github.com/${repository}/actions/workflows/download-stats.yml)
+![Daily download changes over the past 30 days (UTC)](daily-downloads.svg)
 
-Each observation sums the GitHub download counters for \`main.js\` across all published stable [releases](https://github.com/${repository}/releases). The counters include updates and direct GitHub downloads. Deleted or replaced assets can reduce the total.
+[Cumulative CSV](downloads.csv) · [Per-version CSV](downloads-by-version.csv) · [Collection runs](https://github.com/${repository}/actions/workflows/download-stats.yml)
 
-GitHub Actions is scheduled at minute 17 of every hour. The timestamps record when the API was read, in UTC. Missing hours appear as gaps in the chart.
+Each observation sums the GitHub download counters for \`main.js\` across all published [releases](https://github.com/${repository}/releases), including prereleases. The counters include updates and direct GitHub downloads. Deleted or replaced assets can reduce the total.
+
+GitHub Actions is scheduled at minute 17 of every hour. The timestamps record when the API was read, in UTC. Daily changes compare the readings from the 23:00 UTC hour on two consecutive days. A missing reading leaves a gap.
 
 ## Latest observations
 
@@ -112,9 +165,14 @@ ${rows}
 `;
 }
 
-export async function recordDownloads(directory, downloads, observed = new Date()) {
-  if (!Number.isSafeInteger(downloads) || downloads < 0) throw new Error('Invalid download total');
+export async function recordDownloads(directory, downloadsByVersion, observed = new Date()) {
+  let downloads = 0;
+  for (const count of downloadsByVersion.values()) downloads += count;
+  if (!downloadsByVersion.size || !Number.isSafeInteger(downloads) || downloads < 0) {
+    throw new Error('Invalid download total');
+  }
   const csvPath = join(directory, 'downloads.csv');
+  const versionCsvPath = join(directory, 'downloads-by-version.csv');
   let csv = csvHeader;
   try {
     csv = await readFile(csvPath, 'utf8');
@@ -125,11 +183,17 @@ export async function recordDownloads(directory, downloads, observed = new Date(
   const time = observed.getTime();
   const observedAt = observed.toISOString();
   const previous = history.at(-1);
-  if (previous && Math.floor(time / hourMs) <= Math.floor(previous.time / hourMs)) return false;
+  if (previous && hour(time) <= hour(previous.time)) return false;
   history.push({observedAt, time, downloads});
+  const versionRows = Array.from(downloadsByVersion, ([version, count]) =>
+    `${observedAt},"${version.replaceAll('"', '""')}",${count}\n`).join('');
   await mkdir(directory, {recursive: true});
+  if (previous) await access(versionCsvPath);
   await writeFile(join(directory, 'README.md'), renderReadme(history));
-  await writeFile(join(directory, 'downloads.svg'), renderChart(history));
+  await writeFile(join(directory, 'downloads.svg'), renderCumulativeChart(history));
+  await writeFile(join(directory, 'daily-downloads.svg'), renderDailyChart(history));
+  if (previous) await appendFile(versionCsvPath, versionRows);
+  else await writeFile(versionCsvPath, versionCsvHeader + versionRows);
   await writeFile(csvPath, `${csv.trimEnd()}\n${observedAt},${downloads}\n`);
   return true;
 }
@@ -137,7 +201,7 @@ export async function recordDownloads(directory, downloads, observed = new Date(
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const directory = process.argv[2];
   if (!directory) throw new Error('Usage: node scripts/record-downloads.mjs <history-directory>');
-  const total = await fetchDownloadTotal();
-  const recorded = await recordDownloads(directory, total);
-  console.log(recorded ? `Recorded ${total} downloads` : 'This UTC hour is already recorded');
+  const downloads = await fetchDownloads();
+  const recorded = await recordDownloads(directory, downloads);
+  console.log(recorded ? `Recorded downloads for ${downloads.size} releases` : 'This UTC hour is already recorded');
 }

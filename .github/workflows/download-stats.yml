@@ -4,17 +4,20 @@ on:
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
+  push:
+    branches: ['feature/download-stats/**']
+    paths: ['.github/workflows/download-stats.yml', 'scripts/record-downloads.mjs']
 
 permissions:
   contents: write
 
 concurrency:
-  group: plugin-download-stats
+  group: ${{ github.ref == 'refs/heads/main' && 'download-stats' || 'download-stats-preview' }}
   cancel-in-progress: false
 
 jobs:
   record:
-    if: github.repository == 'sha264/obsidian-treepad' && github.ref == 'refs/heads/main'
+    if: github.repository == 'sha264/obsidian-treepad' && (github.ref == 'refs/heads/main' || github.event_name == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -27,20 +30,21 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          STATS_BRANCH: ${{ github.ref == 'refs/heads/main' && 'download-stats' || 'download-stats-preview' }}
         run: |
           stats_dir="$RUNNER_TEMP/download-stats"
-          stats_ref=refs/heads/download-stats
+          stats_ref="refs/heads/$STATS_BRANCH"
           remote_ref=$(git ls-remote origin "$stats_ref")
           if [[ -n "$remote_ref" ]]; then
             git fetch --depth=1 --no-tags origin "$stats_ref"
             git worktree add --detach "$stats_dir" FETCH_HEAD
           else
             git worktree add --detach --no-checkout "$stats_dir" HEAD
-            git -C "$stats_dir" switch --orphan download-stats
+            git -C "$stats_dir" switch --orphan "$STATS_BRANCH"
           fi
 
-          node scripts/record-downloads.mjs "$stats_dir"
-          git -C "$stats_dir" add README.md downloads.csv downloads.svg
+          node scripts/record-downloads.mjs "$stats_dir/obsidian"
+          git -C "$stats_dir" add obsidian/
           if ! git -C "$stats_dir" diff --cached --quiet; then
             git -C "$stats_dir" -c user.name='github-actions[bot]' \
               -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
