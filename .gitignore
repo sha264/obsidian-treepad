@@ -1,0 +1,6 @@
+node_modules/
+obsidian/dist/
+obsidian/release/
+treepad/
+THIRD_PARTY_NOTICES.txt
+.DS_Store

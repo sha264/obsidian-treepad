@@ -1,0 +1,131 @@
+:where(.treepad-tree) .previewtools{position:absolute;right:12px;top:8px;z-index:3;display:flex;align-items:center;gap:4px}
+:where(.treepad-tree) .node-stats{padding:2px 6px;white-space:nowrap;pointer-events:none}
+:where(.treepad-tree) .zoomlabel{padding:8px;border:0;border-radius:var(--radius-small);background:var(--chrome);text-align:center;font-size:12px;font-weight:620;color:var(--text);font-variant-numeric:tabular-nums}
+:where(.treepad-tree) .zoomlabel:active{background:var(--hover)}
+:where(.treepad-tree) .tree-alignment{display:flex;align-items:center;gap:7px;padding:6px 4px;border-radius:var(--radius-small);color:var(--text);font-size:12px;font-weight:500;white-space:nowrap;cursor:pointer}
+:where(.treepad-tree) .tree-alignment-switch{
+ appearance:none;flex:none;width:30px;height:18px;margin:0;border:0;border-radius:999px;cursor:inherit;
+ background:radial-gradient(circle,var(--surface) 5.5px,transparent 6px) left center / 18px 18px no-repeat #828282;
+ transition:background-color .12s,background-position .12s;
+}
+:where(.treepad-tree) .tree-alignment-switch:checked{background-color:var(--accent);background-position:right center}
+:where(.treepad-tree) .tree-alignment-switch:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@media(forced-colors:active){:where(.treepad-tree) .tree-alignment-switch{appearance:auto}}
+:where(.treepad-tree) .previewbody{position:relative;flex:1;min-height:0;overflow:hidden;cursor:grab;touch-action:none;background:var(--surface)}
+:where(.treepad-tree) .previewbody.panning{cursor:grabbing}
+:where(.treepad-tree) .previewbody:active{user-select:none}
+:where(.treepad-tree) .stage{position:absolute;left:0;top:0;transform-origin:0 0;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+:where(.treepad-tree) .wires{position:absolute;inset:0;overflow:visible;pointer-events:none}
+/* Keep the node dimensions and export fill independent of the on-screen selection. */
+:where(.treepad-tree) .node{--node-background:#f3f3f3;--node-pad-block:1.5px;--node-pad-inline:3.5px;position:absolute;display:flex;align-items:flex-start;width:max-content;max-width:250px;min-height:22px;padding:var(--node-pad-block) var(--node-pad-inline);border:1px solid transparent;border-radius:6px;background:transparent;color:var(--ink);font-size:13px;font-weight:450;line-height:1.48;text-align:left;cursor:pointer;white-space:normal;transition:background-color .12s}
+:where(.treepad-tree) .node:hover,:where(.treepad-tree) .node:focus-within{z-index:10}
+:where(.treepad-tree) .node[data-type="heading"]{font-weight:650}
+:where(.treepad-tree) .node[data-depth="1"][data-type="heading"]{font-weight:720}
+:where(.treepad-tree) .node[data-type="virtual"]{width:8px;min-width:8px;max-width:8px;height:8px;min-height:8px;padding:0;border-radius:50%;background:var(--outline)}
+:where(.treepad-tree) .node[data-type="virtual"].has-label{width:max-content;min-width:24px;max-width:250px;height:auto;min-height:22px;padding:var(--node-pad-block) var(--node-pad-inline);background:var(--node-background);border-radius:6px;font-weight:650}
+:where(.treepad-tree) .node[data-type="virtual"].has-label.selected{background:var(--subtree-root)}
+:where(.treepad-tree) .node.selected-descendant{background:var(--subtree-descendants)}
+:where(.treepad-tree) .node.selected{background:var(--subtree-root);outline:0}
+:where(.treepad-tree) .node[data-important]{--node-background:var(--important);background:var(--node-background)}
+:where(.treepad-tree) .node[data-important]:is(.selected,.editing){background:var(--important-selected)}
+:where(.treepad-tree) .node.drag-source{opacity:.35}
+:where(.treepad-tree) .node.drop-child{outline:2px solid var(--focus);outline-offset:2px}
+:where(.treepad-tree) .node.drop-before:before,:where(.treepad-tree) .node.drop-after:after{content:"";position:absolute;left:0;right:0;height:2px;background:var(--focus);border-radius:3px}
+:where(.treepad-tree) .node.drop-before:before{top:-4px}:where(.treepad-tree) .node.drop-after:after{bottom:-4px}
+:where(.treepad-tree) .drag-ghost{position:fixed;left:0;top:0;z-index:99;pointer-events:none;background:var(--surface);border:1px solid var(--outline);border-radius:var(--radius-small);box-shadow:var(--shadow-popover);padding:7px 9px;font-size:12px;color:var(--ink);max-width:230px;overflow-wrap:anywhere;opacity:.92}
+:where(.treepad-tree) .node .label{display:block;max-width:230px;white-space:normal;overflow-wrap:anywhere;word-break:normal;flex:0 1 auto}
+:where(.treepad-tree) .node .label:has(> .node-task){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:.35em}
+:where(.treepad-tree) .node .label[hidden]{display:none}
+:where(.treepad-tree) .node .node-task{
+ font:inherit;width:1em;height:1em;align-self:start;margin:calc((1lh - 1em) / 2) 0 0;
+ accent-color:var(--accent);cursor:pointer;
+}
+/* Render inline Markdown without changing the underlying source. */
+:where(.treepad-tree) .node .label strong{font-weight:750}
+:where(.treepad-tree) .node .label em{font-style:italic;font-synthesis:style}
+:where(.treepad-tree) .node .label del{text-decoration:line-through}
+:where(.treepad-tree) .node .label a{color:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+@media(hover:hover){
+ :where(.treepad-tree) .zoomlabel:hover{background:var(--hover)}
+ :where(.treepad-tree) .tree-alignment:hover{background:var(--chrome)}
+ :where(.treepad-tree) .previewbody:not([data-input=touch]) .node:hover:not([data-type=virtual],.selected,.selected-descendant,[data-important],.editing){background:var(--hover)}
+ :where(.treepad-tree) .node .label a:hover{background:var(--selection)}
+}
+:where(.treepad-tree) .node .label a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+:where(.treepad-tree) .node .label code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em;background:var(--surface);border-radius:3px;padding:1px 3px;white-space:pre-wrap;overflow-wrap:anywhere}
+:where(.treepad-tree) .node-edit{display:block;width:100%;margin:0;padding:0;background:transparent;color:var(--ink);border:0!important;border-radius:4px;font:inherit;outline:0!important;box-shadow:none!important;appearance:none;resize:none;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+:where(.treepad-tree) .node-edit-wrap{--node-edit-text-scale:1;position:relative;flex:none;transform-origin:top left}
+:where(.treepad-tree) .node-edit-measure{position:absolute;width:max-content;max-width:calc(230px / var(--node-edit-text-scale));overflow:hidden;visibility:hidden;white-space:pre}
+:where(.treepad-tree) .node-edit-wrap[data-touch]{font-size:16px;transform:scale(var(--node-edit-enlargement,1))}
+:where(.treepad-tree) .node-edit-wrap[data-touch] .node-edit{position:absolute;inset:0 auto auto 0;width:calc(100% / var(--node-edit-text-scale));transform:scale(var(--node-edit-text-scale));transform-origin:top left}
+:where(.treepad-tree) .node-edit-wrap[data-in-place]{position:absolute;transform:scale(calc(var(--treepad-edit-field-scale,1) * var(--node-edit-enlargement,1)))}
+/* Reserve the usual label height while the draft's input can grow over the tree. */
+:where(.treepad-tree) .previewbody[data-input=touch] .node[data-type="draft"] .label{min-height:1lh}
+:where(.treepad-tree) .node-edit-wrap:is([data-new-node],[data-in-place]){position:absolute;inset:var(--node-pad-block) auto auto var(--node-pad-inline)}
+:where(.treepad-tree) .node-edit-wrap:is([data-new-node],[data-in-place])::before{
+ content:"";position:absolute;inset:calc(-1px - var(--node-pad-block)) calc(-1px - var(--node-pad-inline));
+ background:var(--subtree-root);border-radius:6px;pointer-events:none;
+}
+:where(.treepad-tree) .node[data-important] .node-edit-wrap[data-in-place]::before{background:var(--important-selected)}
+:where(.treepad-tree) .node-edit:focus,:where(.treepad-tree) .node-edit:focus-visible{border:0!important;outline:0!important;box-shadow:none!important}
+:where(.treepad-tree) .node.editing{z-index:30;background:var(--subtree-root)}
+:where(.treepad-tree) .node.editing:has(> .node-edit-wrap[data-in-place]){background:transparent;transition:none}
+:where(.treepad-tree) .node-controls{
+ display:flex;align-items:center;padding:0 2px;background:var(--surface);
+ border:1px solid var(--outline);border-radius:var(--radius-control);box-shadow:var(--shadow-popover);
+}
+:where(.treepad-tree) .node > .node-controls{
+ position:absolute;left:50%;bottom:calc(100% + 4px * var(--treepad-control-scale,1));z-index:20;
+ transform:translateX(-50%) scale(var(--treepad-control-scale,1));transform-origin:center bottom;
+ opacity:0;pointer-events:none;transition:opacity .12s;
+}
+:where(.treepad-tree) .node[data-type=virtual] > .node-controls{
+ bottom:calc(50% + 16px * var(--treepad-control-scale,1));
+}
+:where(.treepad-tree) .node[data-type=virtual].has-label > .node-controls{
+ bottom:calc(100% + 4px * var(--treepad-control-scale,1));
+}
+:where(.treepad-tree) .node-add,:where(.treepad-tree) .node-add-sibling,:where(.treepad-tree) .node-importance,:where(.treepad-tree) .node-controls button{
+ display:grid;place-items:center;flex:none;width:24px;height:24px;padding:0;
+ color:var(--text);line-height:0;
+}
+:where(.treepad-tree) .node-add,:where(.treepad-tree) .node-add-sibling,:where(.treepad-tree) .node-importance{border:1px solid var(--outline);border-radius:50%;background:var(--surface)}
+:where(.treepad-tree) .node-controls button{border:0;border-radius:var(--radius-small);background:transparent}
+:where(.treepad-tree) .node-controls button:hover,:where(.treepad-tree) .node-add:hover,:where(.treepad-tree) .node-add-sibling:hover,:where(.treepad-tree) .node-importance:hover{background:var(--hover)}
+:where(.treepad-tree) .node-controls button:disabled{opacity:.35;cursor:default;background:transparent}
+:where(.treepad-tree) .node-importance[aria-pressed=true]{background:var(--important);color:var(--ink)}
+:where(.treepad-tree) .node-add svg,:where(.treepad-tree) .node-add-sibling svg,:where(.treepad-tree) .node-importance svg,:where(.treepad-tree) .node-controls button svg{display:block;width:18px;height:18px;pointer-events:none}
+:where(.treepad-tree) .control-mark{fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+:where(.treepad-tree) .node > .node-add,:where(.treepad-tree) .node > .node-add-sibling,:where(.treepad-tree) .node > .node-importance{position:absolute;z-index:21;opacity:0;pointer-events:none;transition:opacity .12s}
+:where(.treepad-tree) .node > .node-add{top:50%;left:calc(100% + 4px * var(--treepad-control-scale,1));transform:translateY(-50%) scale(var(--treepad-control-scale,1));transform-origin:left center}
+:where(.treepad-tree) .node > .node-add-sibling{left:50%;top:calc(100% + 4px * var(--treepad-control-scale,1));transform:translateX(-50%) scale(var(--treepad-control-scale,1));transform-origin:center top}
+:where(.treepad-tree) .node > .node-importance{top:50%;right:calc(100% + 4px * var(--treepad-control-scale,1));transform:translateY(-50%) scale(var(--treepad-control-scale,1));transform-origin:right center}
+/* Keep the controls reachable while crossing the space between the node and each button. */
+:where(.treepad-tree) .node > .node-controls::after,:where(.treepad-tree) .node > .node-add::before,:where(.treepad-tree) .node > .node-add-sibling::before,:where(.treepad-tree) .node > .node-importance::before{content:"";position:absolute}
+:where(.treepad-tree) .node > .node-controls::after{inset:100% 0 -5px}
+:where(.treepad-tree) .node[data-type=virtual] > .node-controls::after{inset:100% calc(50% - 4px) -18px}
+:where(.treepad-tree) .node[data-type=virtual].has-label > .node-controls::after{inset:100% 0 -5px}
+:where(.treepad-tree) .node > .node-importance::before{inset:0 -5px 0 100%}
+:where(.treepad-tree) .node > .node-add::before{inset:0 100% 0 -5px}
+:where(.treepad-tree) .node > .node-add-sibling::before{inset:-5px 0 100%}
+:where(.treepad-tree) .node:hover > :is(.node-add,.node-controls,.node-add-sibling,.node-importance),:where(.treepad-tree) .node[data-type=virtual]:focus-visible > .node-controls,:where(.treepad-tree) .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance):focus-within{opacity:1;pointer-events:auto}
+:where(.treepad-tree) .node.editing > :is(.node-add,.node-controls,.node-add-sibling,.node-importance){display:none}
+:where(.treepad-tree) .stage.is-node-dragging .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance){opacity:0;pointer-events:none}
+:where(.treepad-tree) .previewbody[data-input=touch] .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance):not(:focus-within){visibility:hidden}
+:where(.treepad-tree) .previewbody[data-root-only] .node[data-type="virtual"]:not(.editing) > .node-add{visibility:visible;opacity:1;pointer-events:auto}
+:where(.treepad-tree) .root-tap-area{display:none}
+@media(pointer:coarse){
+ :where(.treepad-tree) .root-tap-area{display:block;position:absolute;top:50%;left:50%;width:24px;height:28px;transform:translate(-50%,-50%) scale(var(--treepad-control-scale,1))}
+ :where(.treepad-tree) .previewbody[data-root-only] .node[data-type="virtual"] > .node-add{width:var(--touch-node-control-size);height:var(--touch-node-control-size)}
+}
+:where(.treepad-tree) .touch-node-actions{position:absolute;inset:0;z-index:28;pointer-events:none}
+:where(.treepad-tree) .touch-node-actions[hidden],:where(.treepad-tree) .touch-node-actions [hidden]{display:none}
+:where(.treepad-tree) .touch-control-position{position:absolute;top:0;left:0;width:max-content}
+:where(.treepad-tree) .touch-node-actions .node-controls{pointer-events:auto}
+:where(.treepad-tree) .touch-node-actions :is(.node-add,.node-add-sibling,.node-importance,.node-controls button){width:var(--touch-node-control-size);height:var(--touch-node-control-size);pointer-events:auto}
+:where(.treepad-tree) .previewbody[data-input=touch] .node .label a{-webkit-touch-callout:none}
+:where(.treepad-tree) .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px;text-align:center;padding:24px;pointer-events:none}
+:where(.treepad-tree) .empty[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){:where(.treepad-tree) .node,:where(.treepad-tree) .tree-alignment-switch{transition:none}}
+
+@media(prefers-reduced-motion:reduce){:where(.treepad-tree) .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance){transition:none}}

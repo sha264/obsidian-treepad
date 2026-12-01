@@ -1,0 +1,131 @@
+import fontkit from '@pdf-lib/fontkit';
+import {
+  PageSizes, PDFDocument, TextRenderingMode, beginText, endText, popGraphicsState,
+  pushGraphicsState, rgb, setFillingColor, setFontAndSize, setLineWidth,
+  setStrokingColor, setTextMatrix, setTextRenderingMode, showText
+} from 'pdf-lib';
+
+function pdfColor(value) {
+  const channels = value.startsWith('#')
+    ? value.slice(1).match(/../g).map(channel => parseInt(channel, 16))
+    : value.match(/[\d.]+/g).slice(0, 3).map(Number);
+  return rgb(...channels.map(channel => channel / 255));
+}
+
+async function embedFont(pdf, page, loadFont, name) {
+  const payload = new Uint8Array(await loadFont(name));
+  // The browser can already have decompressed a font served with Content-Encoding: gzip.
+  const bytes = payload[0] === 0x1f && payload[1] === 0x8b
+    ? await new Response(new Blob([payload]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+    : payload;
+  const tag = Array.from(crypto.getRandomValues(new Uint8Array(6)),
+    byte => String.fromCharCode(65 + byte % 26)).join('');
+  const font = await pdf.embedFont(bytes, {subset: true, customName: `${tag}+${name}`});
+  return {font, key: page.node.newFontDictionary(font.name, font.ref), chars: new Set(font.getCharacterSet())};
+}
+
+const ignorable = /\p{Default_Ignorable_Code_Point}/u;
+const emojiPresentation = /\p{Emoji_Presentation}|\uFE0F|\u20E3/u;
+const canDraw = (font, text) => [...text].every(char => ignorable.test(char) || font.chars.has(char.codePointAt(0)));
+
+function groupText(segments, japanese, emoji) {
+  const runs = [];
+  let missing = false;
+  for (const {text, left, right} of segments) {
+    const normalized = text.normalize('NFC');
+    const font = emoji && emojiPresentation.test(text) && canDraw(emoji, normalized) ? emoji
+      : canDraw(japanese, normalized) ? japanese
+      : emoji && canDraw(emoji, normalized) ? emoji : null;
+    missing ||= !font;
+    const selectedFont = font || japanese;
+    const last = runs.at(-1);
+    if (last?.font === selectedFont) {
+      last.text += font ? normalized : '□';
+      last.left = Math.min(last.left, left);
+      last.right = Math.max(last.right, right);
+    } else {
+      runs.push({text: font ? normalized : '□', font: selectedFont, left, right});
+    }
+  }
+  return {runs, missing};
+}
+
+function roundedBox(width, height, radius) {
+  const r = Math.min(radius, width / 2, height / 2);
+  return `M ${r} 0 H ${width-r} Q ${width} 0 ${width} ${r}
+    V ${height-r} Q ${width} ${height} ${width-r} ${height}
+    H ${r} Q 0 ${height} 0 ${height-r} V ${r} Q 0 0 ${r} 0 Z`;
+}
+
+/**
+ * @param {{wires: any[], boxes: any[]}} layout
+ * @param {{width: number, height: number}} bounds
+ * @param {{loadFont: (name: string) => Promise<ArrayBuffer>}} options
+ * `loadFont` receives a font name such as `NotoSansJP-Regular` and returns the gzip-compressed or plain TrueType data.
+ * The Web app loads its font assets (web-pdf-fonts.js); the Obsidian plugin reads them from the plugin.
+ */
+export async function createTreePdf({wires, boxes}, {width, height}, {loadFont}) {
+  const pdf = await PDFDocument.create({updateMetadata: false});
+  pdf.registerFontkit(fontkit);
+  const [shortSide, longSide] = PageSizes.A4;
+  const [pageWidth, pageHeight] = width > height ? [longSide, shortSide] : [shortSide, longSide];
+  const page = pdf.addPage([pageWidth, pageHeight]);
+  const margin = 28.35;
+  const scale = Math.min((pageWidth - 2 * margin) / width, (pageHeight - 2 * margin) / height);
+  const originX = (pageWidth - width * scale) / 2;
+  const originY = (pageHeight + height * scale) / 2;
+  const x = offset => originX + offset * scale;
+  const y = offset => originY - offset * scale;
+
+  // Edges and node shapes are PDF paths, and labels are actual PDF text.
+  for (const wire of wires) {
+    page.drawSvgPath(wire.path, {x: originX, y: originY, scale, borderColor: pdfColor(wire.color), borderWidth: wire.width});
+  }
+  for (const box of boxes) {
+    page.drawSvgPath(roundedBox(box.w, box.h, box.radius), {x: x(box.x), y: y(box.y), scale, color: pdfColor(box.color)});
+  }
+
+  const lines = boxes.flatMap(box => box.lines);
+  let missingGlyphs = false;
+  if (lines.length) {
+    const japanese = await embedFont(pdf, page, loadFont, 'NotoSansJP-Regular');
+    const needsEmoji = lines.some(line => line.segments.some(({text}) =>
+      emojiPresentation.test(text) || !canDraw(japanese, text.normalize('NFC'))));
+    const emoji = needsEmoji ? await embedFont(pdf, page, loadFont, 'NotoEmoji-Regular') : null;
+    for (const line of lines) {
+      const {runs, missing} = groupText(line.segments, japanese, emoji);
+      missingGlyphs ||= missing;
+      const size = line.size * scale;
+      const color = pdfColor(line.color);
+      if (line.background) {
+        page.drawRectangle({x: x(line.left), y: y(line.top + line.height),
+          width: (line.right - line.left) * scale, height: line.height * scale, color: pdfColor(line.background)});
+      }
+      for (const run of runs) {
+        const naturalWidth = run.font.font.widthOfTextAtSize(run.text, size);
+        if (!naturalWidth) continue;
+        const horizontalScale = (run.right - run.left) * scale / naturalWidth;
+        const weight = line.bold && run.font === japanese;
+        page.pushOperators(
+          pushGraphicsState(),
+          setFillingColor(color),
+          setStrokingColor(color),
+          setLineWidth(size * 0.035),
+          beginText(),
+          setFontAndSize(run.font.key, size),
+          setTextRenderingMode(weight ? TextRenderingMode.FillAndOutline : TextRenderingMode.Fill),
+          setTextMatrix(horizontalScale, 0, line.italic ? 0.21 : 0, 1, x(run.left), y(line.baseline)),
+          showText(run.font.font.encodeText(run.text)),
+          endText(),
+          popGraphicsState()
+        );
+      }
+      const decorate = offset => page.drawLine({start: {x: x(line.left), y: y(offset)},
+        end: {x: x(line.right), y: y(offset)}, thickness: scale, color});
+      if (line.underline) decorate(line.baseline + 2);
+      if (line.strike) decorate(line.baseline - line.size * 0.3);
+    }
+  }
+
+  return {content: await pdf.save(), missingGlyphs};
+}

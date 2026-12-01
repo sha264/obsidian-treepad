@@ -1,0 +1,94 @@
+@import '../src/tree.css';
+
+.treepad-plugin-content{display:flex;flex-direction:column;padding:0!important}
+.treepad-plugin-view{position:relative;display:flex;flex:1;min-height:0;flex-direction:column}
+.treepad-plugin-view .treepad-tree{
+  --ink:var(--text-normal);
+  --text:var(--text-normal);
+  --muted:var(--text-muted);
+  --surface:var(--background-primary);
+  --chrome:var(--background-secondary);
+  --hover:var(--background-modifier-hover);
+  --outline:var(--background-modifier-border);
+  --selection:var(--text-selection);
+  /* The selected subtree follows the theme's accent color; the Web version keeps its green. */
+  --subtree-root:color-mix(in srgb,var(--interactive-accent) 34%,var(--background-primary));
+  --subtree-descendants:color-mix(in srgb,var(--interactive-accent) 13%,var(--background-primary));
+  --important:#ffce91;
+  --important-selected:#f9b361;
+  --accent:var(--interactive-accent);
+  --focus:var(--text-accent);
+  --radius-small:6px;
+  --radius-control:8px;
+  --shadow-popover:0 1px 2px #00000009,0 8px 24px #0000000d;
+  --touch-node-control-size:32px;
+  display:flex;flex:1;min-height:0;font-size:16px;line-height:normal;
+  /* Obsidian shows every aria-label as a tooltip; keep the Web version's native title hints only. */
+  --no-tooltip:true;
+}
+.theme-dark .treepad-plugin-view .treepad-tree{
+  --subtree-root:color-mix(in srgb,var(--interactive-accent) 42%,var(--background-primary));
+  --subtree-descendants:color-mix(in srgb,var(--interactive-accent) 18%,var(--background-primary));
+  --important:#6b4219;
+  --important-selected:#794924;
+}
+.treepad-plugin-view .treepad-tree :where(*){box-sizing:border-box}
+.treepad-plugin-view .treepad-tree button{cursor:pointer;height:auto;box-shadow:none}
+/* Obsidian's button styles outrank the shared :where() rules, so restate the Web version's control sizes. */
+.treepad-plugin-view .treepad-tree :is(.node-add,.node-add-sibling,.node-importance,.node-controls button){
+  width:24px;height:24px;min-width:0;padding:0;font-weight:inherit;font-size:inherit;
+}
+.treepad-plugin-view .treepad-tree .touch-node-actions :is(.node-add,.node-add-sibling,.node-importance,.node-controls button){
+  width:var(--touch-node-control-size);height:var(--touch-node-control-size);
+}
+@media(pointer:coarse){
+  .treepad-plugin-view .treepad-tree .previewbody[data-root-only] .node[data-type="virtual"] > .node-add{
+    width:var(--touch-node-control-size);height:var(--touch-node-control-size);
+  }
+}
+/* Obsidian gives buttons superellipse corners, a gray background, and form fields a white background. */
+.treepad-plugin-view .treepad-tree,.treepad-plugin-view .treepad-tree *{corner-shape:round}
+.treepad-plugin-view .treepad-tree .zoomlabel{height:auto;line-height:normal;background-color:var(--chrome)}
+.treepad-plugin-view .treepad-tree .zoomlabel:active{background-color:var(--hover)}
+.treepad-plugin-view .treepad-tree :is(.node-add,.node-add-sibling,.node-importance){background-color:var(--surface)}
+.treepad-plugin-view .treepad-tree .node-controls button,
+.treepad-plugin-view .treepad-tree .node-controls button:disabled{background-color:transparent}
+.treepad-plugin-view .treepad-tree .node-importance[aria-pressed=true]{background-color:var(--important)}
+.treepad-plugin-view .treepad-tree .node-edit{background-color:transparent}
+/* Same hover rules as the shared stylesheet: control buttons always, the zoom label only with a hover pointer.
+   Obsidian's hover color is translucent, so layer it over an opaque base for controls that float over the tree. */
+.treepad-plugin-view .treepad-tree .node-controls button:enabled:hover{background-color:var(--hover)}
+.treepad-plugin-view .treepad-tree :is(.node-add,.node-add-sibling,.node-importance):hover{
+  background-color:var(--surface);background-image:linear-gradient(var(--hover),var(--hover));
+}
+.treepad-plugin-view .treepad-tree .node-importance[aria-pressed=true]:hover{background-color:var(--important)}
+@media(hover:hover){
+  .treepad-plugin-view .treepad-tree .zoomlabel:hover{background-color:var(--chrome);background-image:linear-gradient(var(--hover),var(--hover))}
+}
+.treepad-plugin-view .treepad-tree .node-stats{font-size:11px;color:var(--text-muted)}
+.treepad-plugin-view .treepad-tree .node .label a{font-weight:inherit}
+.treepad-plugin-view .treepad-tree .node-task{appearance:auto}
+/* Obsidian draws its own check mark on every checkbox; keep only the native one, as in the Web version. */
+.treepad-plugin-view .treepad-tree .node-task::after{content:none;display:none}
+/* Obsidian styles every checkbox as a square with a check mark; keep the Web version's switch shape. */
+.treepad-plugin-view .treepad-tree .tree-alignment-switch{
+  width:30px;height:18px;min-width:30px;margin:0;padding:0;border:0;border-radius:999px;box-shadow:none;
+  background-image:radial-gradient(circle,#fff 5.5px,transparent 6px);
+  background-position:left center;background-size:18px 18px;background-repeat:no-repeat;
+}
+.treepad-plugin-view .treepad-tree .tree-alignment-switch:checked{background-position:right center}
+.treepad-plugin-view .treepad-tree .tree-alignment-switch::after,
+.treepad-plugin-view .treepad-tree .tree-alignment-switch:checked::after{content:none;display:none}
+.treepad-plugin-view .treepad-tree .stage.is-exporting{
+  --ink:#202020;--surface:#fff;--important:#ffce91;
+}
+.treepad-plugin-view .treepad-tree .stage:not(.is-exporting) .node[data-type="virtual"]:not([data-important]){--node-background:var(--background-secondary)}
+.treepad-plugin-readonly{padding:0 10px 6px;color:var(--text-warning);font-size:12px}
+.markdown-source-view .cm-line.treepad-tree-line{background:var(--background-modifier-hover)}
+.cm-gutterElement.treepad-tree-line-gutter{background:var(--background-modifier-hover);color:var(--text-normal)}
+.treepad-plugin-view .treepad-tree .stage:not(.is-exporting) .node .label a.internal-link{color:var(--link-color);text-decoration-color:var(--link-color)}
+.treepad-plugin-view .treepad-tree .stage:not(.is-exporting) .node .label a.tag{color:var(--tag-color);text-decoration:none}
+.treepad-plugin-file{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 10px;color:var(--text-muted);font-size:12px}
+.treepad-plugin-status{position:absolute;bottom:12px;left:50%;z-index:40;width:max-content;max-width:calc(100% - 16px);padding:8px 12px;border-radius:8px;transform:translateX(-50%);background:var(--background-secondary);color:var(--text-normal);font-size:12px;box-shadow:var(--shadow-s);pointer-events:none}
+.treepad-plugin-status[hidden]{display:none}
+.treepad-plugin-preview-selected{background:var(--text-selection)!important;border-radius:4px;box-shadow:0 0 0 3px var(--text-selection)}

@@ -1,0 +1,29 @@
+import {getLanguage} from 'obsidian';
+import {translate} from '../../src/messages.js';
+
+export const language = (getLanguage?.() ?? 'ja').startsWith('ja') ? 'ja' : 'en';
+
+const pluginMessages = {
+  openTree: ['ツリービューを開く', 'Open tree view'],
+  openFileTree: ['このファイルをTreepadで開く', 'Open this file in Treepad'],
+  openFailed: ['Treepadビューを開けませんでした', 'Could not open the Treepad view.'],
+  backToNote: ['ノートに戻る', 'Back to note'],
+  openMarkdown: ['Markdownファイルを開いてください', 'Open a Markdown file.'],
+  sourceModeRequired: ['元のMarkdownを編集モードで開いてから編集してください', 'Open the Markdown note in editing mode to edit the tree.'],
+  diskChanged: ['編集中のMarkdownと保存済みファイルが一致しません。保存を確認してから、もう一度操作してください', 'The editor and saved note differ. Check the saved note and try again.'],
+  rangeChanged: ['Markdownの編集範囲を照合できなかったため、文書を変更しませんでした', 'The Markdown ranges could not be verified. The note was left unchanged.'],
+  editFailed: ['変更を保存できませんでした', 'Could not apply the change.'],
+  pdfFontMissing: ['PDF用のフォントが見つかりません。プラグインのfontsフォルダーの同期を確認してください', 'The PDF fonts are missing. Check that the plugin fonts folder has synced.'],
+  exportConfirm: ['ノートと同じフォルダーに「{path}」を作成します。', 'This creates "{path}" in the note\'s folder.'],
+  exportSave: ['保存', 'Save'],
+  exportCancel: ['キャンセル', 'Cancel'],
+  exported: ['{path} を保存しました', 'Saved {path}.'],
+  tagSearchUnavailable: ['タグを検索できません。コアプラグインの「検索」を有効にしてください', 'Tag search is unavailable. Turn on the core Search plugin.'],
+} as const;
+
+export function t(key: string, values?: Record<string, string | number>) {
+  const own = pluginMessages[key as keyof typeof pluginMessages];
+  if (!own) return translate(language, key, values);
+  const message = own[language === 'ja' ? 0 : 1];
+  return values ? message.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name])) : message;
+}
