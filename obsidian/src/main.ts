@@ -1,7 +1,7 @@
 import {Prec, RangeSet, StateEffect, StateField} from '@codemirror/state';
 import {Decoration, EditorView, GutterMarker, gutterLineClass, keymap} from '@codemirror/view';
 import {
-  addIcon, editorInfoField, ItemView, MarkdownView, Modal, normalizePath, Notice, Platform, Plugin, Setting, TFile,
+  addIcon, editorInfoField, ItemView, MarkdownView, Modal, normalizePath, Notice, Platform, Plugin, requestUrl, Setting, TFile,
   type Editor, type WorkspaceLeaf
 } from 'obsidian';
 import {documentFilename} from '../../src/document-download.js';
@@ -9,7 +9,6 @@ import {decodeMarkdown, prepareTreeEdit, type ParsedDocument, type TreeEdit} fro
 import {createTree, type TreeEditor} from '../../src/tree-view.js';
 import {createTreePdf} from '../../src/pdf-export.js';
 import {createTreePng} from '../../src/png-export.js';
-import {embeddedFonts} from './embedded-fonts';
 import {language, t} from './messages';
 
 const VIEW_TYPE = 'treepad-view';
@@ -46,16 +45,27 @@ const treeLineExtension = [
   }),
   gutterLineClass.compute([treeLine], state => {
     const line = state.field(treeLine);
-    return line === null ? RangeSet.empty : RangeSet.of(treeLineMarker.range(line));
+    return RangeSet.of<GutterMarker>(line === null ? [] : [treeLineMarker.range(line)]);
   })
 ];
 
 type ExportFormat = 'pdf' | 'png';
 
+// SHA-256 of each PDF font, set at build time, so downloaded fonts are checked before use.
+declare const TREEPAD_PDF_FONTS: Readonly<Record<string, string>>;
+// The community plugin store installs only main.js, manifest.json and styles.css, so the PDF fonts are
+// attached to the same GitHub release and downloaded on the first PDF export.
+const fontRelease = 'https://github.com/sha264/obsidian-treepad/releases/download';
+
+async function sha256(data: ArrayBuffer) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 /** Confirms the file a tree export will create before writing it to the vault. */
 class ExportConfirmModal extends Modal {
   constructor(app: TreepadPlugin['app'], private readonly format: ExportFormat, private readonly path: string,
-    private readonly onConfirm: () => void) {
+    private readonly onConfirm: () => void, private readonly downloadsFonts = false) {
     super(app);
   }
 
@@ -66,6 +76,7 @@ class ExportConfirmModal extends Modal {
     };
     this.titleEl.setText(t(this.format === 'pdf' ? 'savePdf' : 'savePng'));
     this.contentEl.createEl('p', {text: t('exportConfirm', {path: this.path})});
+    if (this.downloadsFonts) this.contentEl.createEl('p', {text: t('pdfFontDownloadNote'), cls: 'treepad-plugin-export-note'});
     new Setting(this.contentEl)
       .addButton(button => button.setButtonText(t('exportCancel')).onClick(() => this.close()))
       .addButton(button => button.setButtonText(t('exportSave')).setCta().onClick(confirm));
@@ -123,27 +134,29 @@ class TreepadView extends ItemView {
     this.status = panel.createDiv('treepad-plugin-status');
     this.status.setAttribute('role', 'status');
     this.status.hidden = true;
-    const view = this;
-    const adapter: TreeEditor = {
-      get text() { return view.text; },
-      get sourceText() { return view.text; },
-      get cursor() { return view.cursor; },
-      get readOnly() { return !view.sourceEditor || view.file !== view.requestedFile; },
-      get treeRemovalActive() { return view.ownedRange !== null; },
-      get treeRemovalEnded() { return view.manualSelectionRequired && view.ownedRange === null; },
-      reveal: (from, to, focus) => this.reveal({from, to}, focus && !phoneLayout()),
+    // The shared tree reads the note state through live getters.
+    const adapter = Object.defineProperties({
+      reveal: (from: number, to: number, focus?: boolean) => this.reveal({from, to}, Boolean(focus) && !phoneLayout()),
       clearTreeSelection: () => this.clearTreeSelection(),
-      applyTreeChange: (change, next, focus) => this.apply(change, next, focus && !phoneLayout())
-    };
+      applyTreeChange: (change: TreeEdit, next?: number | null, focus?: boolean) =>
+        this.apply(change, next, Boolean(focus) && !phoneLayout())
+    }, {
+      text: {get: () => this.text},
+      sourceText: {get: () => this.text},
+      cursor: {get: () => this.cursor},
+      readOnly: {get: () => !this.sourceEditor || this.file !== this.requestedFile},
+      treeRemovalActive: {get: () => this.ownedRange !== null},
+      treeRemovalEnded: {get: () => this.manualSelectionRequired && this.ownedRange === null}
+    }) as TreeEditor;
     this.tree = createTree(treeHost, adapter, {
       t, getLanguage: () => language, toast: (message: string) => this.showToast(message),
       compactTouchLayout: {get matches() { return phoneLayout(); }}, allowTouch: Platform.isMobile,
-      preserveHeadingOnCut: true, onAlignment: align => this.plugin.setAlignment(align),
+      preserveHeadingOnCut: true, onAlignment: (align: boolean) => this.plugin.setAlignment(align),
       obsidianSyntax: true, openLink: (link: HTMLAnchorElement) => this.openLink(link),
-      onFinishEditing: input => {
+      onFinishEditing: (input: HTMLElement) => {
         if (!phoneLayout()) return true;
         // Keep the software keyboard closed instead of moving focus to the hidden note.
-        if (document.activeElement === input) input.blur();
+        if (activeDocument.activeElement === input) input.blur();
         return false;
       }
     });
@@ -163,7 +176,7 @@ class TreepadView extends ItemView {
     this.tree.update();
     for (const format of ['pdf', 'png'] as const) {
       this.addAction(format === 'pdf' ? 'file-text' : 'image',
-        t(format === 'pdf' ? 'savePdf' : 'savePng'), () => this.exportTree(format));
+        t(format === 'pdf' ? 'savePdf' : 'savePng'), () => void this.exportTree(format));
     }
     if (phoneLayout()) this.addAction('pencil', t('backToNote'), () => void this.plugin.showNote(this.requestedFile));
     await this.follow(this.plugin.currentFile());
@@ -265,7 +278,8 @@ class TreepadView extends ItemView {
   showTreeLine() {
     // Obsidian's documented way to reach the CodeMirror view; the API does not type it.
     // https://docs.obsidian.md/Plugins/Editor/Communicating+with+editor+extensions
-    const view = (this.sourceEditor as (Editor & {cm?: EditorView}) | null)?.cm;
+    const editor: object | null = this.sourceEditor;
+    const view = editor && 'cm' in editor ? (editor as {cm: EditorView}).cm : undefined;
     if (!view || this.cursor === null) return;
     const from = view.state.selection.main.from;
     const line = view.state.doc.lineAt(from).from;
@@ -316,7 +330,7 @@ class TreepadView extends ItemView {
 
   private clearPreviewSelection() {
     this.previewRange = null;
-    cancelAnimationFrame(this.previewFrame);
+    window.cancelAnimationFrame(this.previewFrame);
     this.plugin.markdownView(this.file)?.previewMode.containerEl
       .querySelectorAll('.treepad-plugin-preview-selected')
       .forEach(element => element.classList.remove('treepad-plugin-preview-selected'));
@@ -352,8 +366,8 @@ class TreepadView extends ItemView {
 
   previewRendered(path: string) {
     if (this.file?.path !== path || !this.previewRange) return;
-    cancelAnimationFrame(this.previewFrame);
-    this.previewFrame = requestAnimationFrame(() => {
+    window.cancelAnimationFrame(this.previewFrame);
+    this.previewFrame = window.requestAnimationFrame(() => {
       const view = this.plugin.markdownView(this.file);
       if (view?.getMode() === 'preview') this.highlightPreview(view);
     });
@@ -432,17 +446,18 @@ class TreepadView extends ItemView {
     status.textContent = message;
     status.hidden = false;
     // Obsidian's floating navigation bar on phones covers the bottom of the view.
-    const navbar = document.querySelector<HTMLElement>('.mobile-navbar');
+    const navbar = activeDocument.querySelector<HTMLElement>('.mobile-navbar');
     const overlap = navbar?.offsetParent ? this.contentEl.getBoundingClientRect().bottom - navbar.getBoundingClientRect().top : 0;
     status.style.bottom = overlap > 0 ? `${overlap + 12}px` : '';
     this.noticeTimer = window.setTimeout(() => { status.hidden = true; }, 4000);
   }
 
   /** Asks before creating the export, because the file is written into the vault immediately. */
-  exportTree(format: ExportFormat) {
+  async exportTree(format: ExportFormat) {
     const file = this.file;
     if (!file || this.exporting || !this.tree) return;
-    new ExportConfirmModal(this.app, format, this.exportPath(file, format), () => void this.writeExport(format)).open();
+    const downloadsFonts = format === 'pdf' && !await this.plugin.hasPdfFonts();
+    new ExportConfirmModal(this.app, format, this.exportPath(file, format), () => void this.writeExport(format), downloadsFonts).open();
   }
 
   private exportPath(file: TFile, format: ExportFormat) {
@@ -465,6 +480,7 @@ class TreepadView extends ItemView {
     if (!snapshot) return;
     this.exporting = true;
     try {
+      if (format === 'pdf' && !await this.plugin.hasPdfFonts()) this.showToast(t('pdfFontDownloading'));
       const result = format === 'pdf'
         ? await createTreePdf(snapshot.layout, snapshot.bounds, {loadFont: name => this.plugin.readFont(name)})
         : await createTreePng(snapshot.layout, snapshot.bounds);
@@ -477,8 +493,8 @@ class TreepadView extends ItemView {
       if ('missingGlyphs' in result && result.missingGlyphs) this.showToast(t('missingPdfGlyphs'));
     } catch (error) {
       console.error('Treepad tree export:', error);
-      const fontMissing = error instanceof Error && error.message === t('pdfFontMissing');
-      this.showToast(fontMissing ? t('pdfFontMissing') : t(format === 'pdf' ? 'pdfFailed' : 'pngFailed'));
+      const fontFailed = error instanceof Error && error.message === t('pdfFontDownloadFailed');
+      this.showToast(fontFailed ? t('pdfFontDownloadFailed') : t(format === 'pdf' ? 'pdfFailed' : 'pngFailed'));
     } finally {
       this.exporting = false;
     }
@@ -495,7 +511,8 @@ export default class TreepadPlugin extends Plugin {
 
   async onload() {
     addIcon(ICON, ICON_SVG);
-    this.alignByDepth = (await this.loadData())?.alignByDepth === true;
+    const data: unknown = await this.loadData();
+    this.alignByDepth = typeof data === 'object' && data !== null && (data as {alignByDepth?: unknown}).alignByDepth === true;
     this.registerView(VIEW_TYPE, leaf => new TreepadView(leaf, this));
     this.registerMarkdownPostProcessor((element, context) => {
       const section = context.getSectionInfo(element);
@@ -513,7 +530,7 @@ export default class TreepadPlugin extends Plugin {
         checkCallback: checking => {
           const view = this.views()[0];
           if (!view) return false;
-          if (!checking) view.exportTree(format);
+          if (!checking) void view.exportTree(format);
           return true;
         }
       });
@@ -574,16 +591,43 @@ export default class TreepadPlugin extends Plugin {
     void this.saveData({alignByDepth: align}).catch(() => new Notice(t('editFailed')));
   }
 
+  /** Where the PDF fonts are downloaded from; tests point it at a local server. */
+  fontBaseUrl = '';
+
+  private fontPath(name: string) {
+    return normalizePath(`${this.manifest.dir ?? ''}/fonts/${name}.ttf.gz`);
+  }
+
+  /** Whether the Japanese PDF font is already in the plugin folder, so a PDF export needs no download. */
+  async hasPdfFonts() {
+    return this.app.vault.adapter.exists(this.fontPath('NotoSansJP-Regular'));
+  }
+
+  /**
+   * Returns a PDF font from the plugin folder, downloading it from the plugin's GitHub release first when it
+   * is missing or damaged. The download is checked against the digest recorded at build time.
+   */
   async readFont(name: string): Promise<ArrayBuffer> {
-    const embedded = embeddedFonts[name];
-    if (embedded) return Uint8Array.from(atob(embedded), char => char.charCodeAt(0)).buffer;
-    const path = normalizePath(`${this.manifest.dir ?? ''}/fonts/${name}.ttf.gz`);
-    try {
-      return await this.app.vault.adapter.readBinary(path);
-    } catch (error) {
-      // The font can be missing while file sync is still delivering the plugin folder.
-      throw new Error(t('pdfFontMissing'), {cause: error});
+    const expected = TREEPAD_PDF_FONTS[name];
+    if (!expected) throw new Error(`Unknown PDF font: ${name}`);
+    const {adapter} = this.app.vault;
+    const path = this.fontPath(name);
+    if (await adapter.exists(path)) {
+      const saved = await adapter.readBinary(path);
+      if (await sha256(saved) === expected) return saved;
     }
+    let data: ArrayBuffer;
+    try {
+      const base = this.fontBaseUrl || `${fontRelease}/${this.manifest.version}/`;
+      data = (await requestUrl({url: `${base}${name}.ttf.gz`})).arrayBuffer;
+    } catch (error) {
+      throw new Error(t('pdfFontDownloadFailed'), {cause: error});
+    }
+    if (await sha256(data) !== expected) throw new Error(t('pdfFontDownloadFailed'));
+    const folder = normalizePath(`${this.manifest.dir ?? ''}/fonts`);
+    if (!await adapter.exists(folder)) await adapter.mkdir(folder);
+    await adapter.writeBinary(path, data);
+    return data;
   }
 
   previewSection(element: HTMLElement) { return this.previewSections.get(element); }
@@ -629,7 +673,7 @@ export default class TreepadPlugin extends Plugin {
     await this.app.workspace.revealLeaf(leaf);
     this.app.workspace.setActiveLeaf(leaf, {focus: false});
     // Scroll after the note's tab is visible so CodeMirror can measure it.
-    requestAnimationFrame(() => { for (const tree of this.views()) tree.showTreeLine(); });
+    window.requestAnimationFrame(() => { for (const tree of this.views()) tree.showTreeLine(); });
   }
 
   private async activateView(file = this.currentFile()) {

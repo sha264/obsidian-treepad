@@ -15,6 +15,11 @@ function drawLabel(context, line) {
   if (line.strike) context.fillRect(line.left, line.baseline - line.size * .3, width, 1);
 }
 
+/**
+ * @param {{wires: any[], boxes: any[]}} layout
+ * @param {{width: number, height: number}} bounds
+ * @returns {Promise<{content: Blob}>}
+ */
 export async function createTreePng({wires, boxes}, {width, height}) {
   const scale = Math.min(PIXELS_PER_LAYOUT_PIXEL, MAX_IMAGE_EDGE / Math.max(width, height));
   const canvas = document.createElement('canvas');
@@ -39,6 +44,7 @@ export async function createTreePng({wires, boxes}, {width, height}) {
     for (const line of box.lines) drawLabel(context, line);
   }
 
+  /** @type {Blob | null} */
   const content = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
   if (!content) throw new Error('PNG encoding failed');
   return {content};

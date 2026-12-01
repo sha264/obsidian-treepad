@@ -180,6 +180,8 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    const label=el.querySelector('.label');
    label.hidden=n.type==='virtual'&&!n.raw||Boolean(el.querySelector('.node-edit-wrap:not([data-in-place]):not([data-new-node])'));
    const marker=taskMarker(n);
+   // A class instead of :has(), which Obsidian's guidelines flag for selector invalidation cost.
+   label?.classList.toggle('has-task',Boolean(marker));
    let checkbox=label?.querySelector('.node-task');
    if(label&&(el.dataset.raw!==n.raw||Boolean(checkbox)!==Boolean(marker))){
     const content=renderInlineFragment(marker?n.raw.slice(marker.length):n.raw);
@@ -373,6 +375,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     field.setAttribute('data-new-node','');
    }else label.hidden=true;
    el.classList.add('editing');
+   el.classList.toggle('editing-in-place',inPlace);
    el.insertBefore(field,el.querySelector('.node-controls'));
    resizeNodeEditor(input);
    if(!inPlace){
@@ -463,7 +466,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    let done=false;
    const finish=commit=>{if(done)return;done=true;cancelTreeEdit=resizeTreeEdit=null;
     const focusEditor=finishTreeEditing(input);
-    const raw=input.value;field.remove();label.hidden=false;label.style.removeProperty('visibility');el.classList.remove('editing');
+    const raw=input.value;field.remove();label.hidden=false;label.style.removeProperty('visibility');el.classList.remove('editing','editing-in-place');
     if(commit&&!raw.trim()){toast(t('emptyNodeName'));setSelected()}
     else if(commit&&raw!==n.raw){try{applyText(renameNode(doc,n,raw),undefined,focusEditor)}catch(e){toastEditError(e);setSelected()}}
     if(focus){

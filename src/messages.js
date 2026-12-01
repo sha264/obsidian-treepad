@@ -73,9 +73,16 @@ export const messages = {
   selectNodeToCopy: ['コピーするノードを選択してください', 'Select the node to copy.']
 };
 
+/**
+ * @param {string} language
+ * @param {string} key
+ * @param {Record<string, string | number>} [values]
+ * @param {Record<string, readonly [string, string]>} [table]
+ * @returns {string}
+ */
 export function translate(language, key, values, table = messages) {
   const pair = table[key];
   if (!pair) throw new Error(`Unknown message: ${key}`);
   const template = pair[language === 'ja' ? 0 : 1];
-  return values ? template.replace(/\{(\w+)\}/g, (_, name) => values[name]) : template;
+  return values ? template.replace(/\{(\w+)\}/g, (_, name) => String(values[name])) : template;
 }

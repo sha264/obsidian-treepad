@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {readdirSync, readFileSync} from 'node:fs';
 import {copyFile, mkdir, readFile, readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {lookbehindModule, replaceLookbehindLiterals} from './legacy-regexp.mjs';
@@ -20,24 +22,11 @@ export async function copyPluginFonts(root, pluginDirectory) {
   return fonts;
 }
 
-/** Returns the source of the embedded-fonts module for the store release, which cannot deliver the fonts folder. */
-export async function embeddedFontsModule(root) {
+/** SHA-256 of each PDF font. The plugin checks fonts it downloads against these. */
+export function pdfFontDigests(root) {
   const source = join(root, 'assets', 'pdf-fonts');
-  const fonts = (await readdir(source)).filter(name => name.endsWith('.ttf.gz')).sort();
-  const entries = await Promise.all(fonts.map(async name =>
-    `  ${JSON.stringify(name.slice(0, -'.ttf.gz'.length))}: ${JSON.stringify((await readFile(join(source, name))).toString('base64'))}`));
-  return `export const embeddedFonts = {\n${entries.join(',\n')}\n};\n`;
-}
-
-function embedFontsPlugin(root) {
-  return {
-    name: 'treepad-embedded-fonts',
-    setup(build) {
-      const module = join(root, 'obsidian', 'src', 'embedded-fonts.ts');
-      build.onLoad({filter: /[\\/]embedded-fonts\.ts$/}, async args =>
-        args.path === module ? {contents: await embeddedFontsModule(root), loader: 'js'} : undefined);
-    }
-  };
+  return Object.fromEntries(readdirSync(source).filter(name => name.endsWith('.ttf.gz')).sort().map(name =>
+    [name.slice(0, -'.ttf.gz'.length), createHash('sha256').update(readFileSync(join(source, name))).digest('hex')]));
 }
 
 // Obsidian supports iOS releases that cannot parse regular expression lookbehind.
@@ -54,11 +43,12 @@ function legacyRegExpPlugin() {
   };
 }
 
-/** Build options for the plugin. `release` embeds the PDF fonts for the community plugin store. */
-export function pluginBuildOptions(root, outdir, {release = false} = {}) {
+/** Build options for the plugin. */
+export function pluginBuildOptions(root, outdir) {
   const source = join(root, 'obsidian');
   return {
-    plugins: [legacyRegExpPlugin(), ...(release ? [embedFontsPlugin(root)] : [])],
+    plugins: [legacyRegExpPlugin()],
+    define: {TREEPAD_PDF_FONTS: JSON.stringify(pdfFontDigests(root))},
     entryPoints: {main: join(source, 'src/main.ts'), styles: join(source, 'styles.css')},
     bundle: true,
     external: ['obsidian', 'electron', '@codemirror/*', '@lezer/*'],

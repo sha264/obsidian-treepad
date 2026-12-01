@@ -1,3 +1,9 @@
+/**
+ * @param {unknown} title
+ * @param {string} extension
+ * @param {string} [untitled]
+ * @returns {string}
+ */
 export function documentFilename(title, extension, untitled = '無題') {
   const suffix = `.${extension}`;
   const name = (typeof title === 'string' ? title : '')

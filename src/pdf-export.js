@@ -63,6 +63,7 @@ function roundedBox(width, height, radius) {
  * @param {{loadFont: (name: string) => Promise<ArrayBuffer>}} options
  * `loadFont` receives a font name such as `NotoSansJP-Regular` and returns the gzip-compressed or plain TrueType data.
  * The Web app loads its font assets (web-pdf-fonts.js); the Obsidian plugin reads them from the plugin.
+ * @returns {Promise<{content: Uint8Array, missingGlyphs: boolean}>}
  */
 export async function createTreePdf({wires, boxes}, {width, height}, {loadFont}) {
   const pdf = await PDFDocument.create({updateMetadata: false});

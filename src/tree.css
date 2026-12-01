@@ -34,7 +34,7 @@
 :where(.treepad-tree) .node.drop-before:before{top:-4px}:where(.treepad-tree) .node.drop-after:after{bottom:-4px}
 :where(.treepad-tree) .drag-ghost{position:fixed;left:0;top:0;z-index:99;pointer-events:none;background:var(--surface);border:1px solid var(--outline);border-radius:var(--radius-small);box-shadow:var(--shadow-popover);padding:7px 9px;font-size:12px;color:var(--ink);max-width:230px;overflow-wrap:anywhere;opacity:.92}
 :where(.treepad-tree) .node .label{display:block;max-width:230px;white-space:normal;overflow-wrap:anywhere;word-break:normal;flex:0 1 auto}
-:where(.treepad-tree) .node .label:has(> .node-task){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:.35em}
+:where(.treepad-tree) .node .label.has-task{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:.35em}
 :where(.treepad-tree) .node .label[hidden]{display:none}
 :where(.treepad-tree) .node .node-task{
  font:inherit;width:1em;height:1em;align-self:start;margin:calc((1lh - 1em) / 2) 0 0;
@@ -53,7 +53,7 @@
 }
 :where(.treepad-tree) .node .label a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 :where(.treepad-tree) .node .label code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em;background:var(--surface);border-radius:3px;padding:1px 3px;white-space:pre-wrap;overflow-wrap:anywhere}
-:where(.treepad-tree) .node-edit{display:block;width:100%;margin:0;padding:0;background:transparent;color:var(--ink);border:0!important;border-radius:4px;font:inherit;outline:0!important;box-shadow:none!important;appearance:none;resize:none;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+:where(.treepad-tree) .node-edit{display:block;width:100%;margin:0;padding:0;background:transparent;color:var(--ink);border:0;border-radius:4px;font:inherit;outline:0;box-shadow:none;appearance:none;resize:none;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 :where(.treepad-tree) .node-edit-wrap{--node-edit-text-scale:1;position:relative;flex:none;transform-origin:top left}
 :where(.treepad-tree) .node-edit-measure{position:absolute;width:max-content;max-width:calc(230px / var(--node-edit-text-scale));overflow:hidden;visibility:hidden;white-space:pre}
 :where(.treepad-tree) .node-edit-wrap[data-touch]{font-size:16px;transform:scale(var(--node-edit-enlargement,1))}
@@ -67,9 +67,9 @@
  background:var(--subtree-root);border-radius:6px;pointer-events:none;
 }
 :where(.treepad-tree) .node[data-important] .node-edit-wrap[data-in-place]::before{background:var(--important-selected)}
-:where(.treepad-tree) .node-edit:focus,:where(.treepad-tree) .node-edit:focus-visible{border:0!important;outline:0!important;box-shadow:none!important}
+:where(.treepad-tree) .node-edit:focus,:where(.treepad-tree) .node-edit:focus-visible{border:0;outline:0;box-shadow:none}
 :where(.treepad-tree) .node.editing{z-index:30;background:var(--subtree-root)}
-:where(.treepad-tree) .node.editing:has(> .node-edit-wrap[data-in-place]){background:transparent;transition:none}
+:where(.treepad-tree) .node.editing.editing-in-place{background:transparent;transition:none}
 :where(.treepad-tree) .node-controls{
  display:flex;align-items:center;padding:0 2px;background:var(--surface);
  border:1px solid var(--outline);border-radius:var(--radius-control);box-shadow:var(--shadow-popover);

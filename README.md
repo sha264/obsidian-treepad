@@ -86,9 +86,16 @@ The plugin sets no hotkeys; assign your own under **Settings → Hotkeys**.
 
 ## Privacy
 
-Treepad makes no network requests, collects no data and has no telemetry. It reads and writes only the
-notes in your vault and its own plugin folder (where it keeps the "Align by depth" setting). It changes a
-note only when you edit the tree, and creates a file only when you confirm an export. Links in the tree open only when you select them. Copied subtrees are also kept in the app's local
+Treepad collects no data and has no telemetry. Its only network use is a one-time download of the PDF
+fonts: the first time you save a PDF, it downloads Noto Sans JP and Noto Emoji (about 4 MB) from
+[this repository's release](https://github.com/sha264/obsidian-treepad/releases) for the installed version,
+checks them against the checksums built into the plugin, and keeps them in its plugin folder. The fonts are
+not bundled into the plugin so that it stays small enough for Obsidian Sync; the export dialog tells you
+before the download happens. Everything else works offline.
+
+It reads and writes only the notes in your vault and its own plugin folder (where it keeps the fonts and the
+"Align by depth" setting). It changes a note only when you edit the tree, and creates a file only when you
+confirm an export. Links in the tree open only when you select them. Copied subtrees are also kept in the app's local
 storage so you can paste them into another note.
 
 ## Compatibility
@@ -105,14 +112,14 @@ export replaces the contents of this repository.
 
 ```bash
 npm ci
-npm run build          # obsidian/dist, with the PDF fonts in a separate folder
-npm run build:release  # obsidian/release: main.js, manifest.json and styles.css for a release
+npm run build      # main.js, manifest.json and styles.css for a release, at the repository root
+npm run build:dev  # obsidian/dist, with the PDF fonts in a fonts folder for local testing
 ```
 
 ## License
 
-[MIT](LICENSE). Treepad is an original project, not a fork. The bundled Noto Sans JP and Noto Emoji fonts
-use the SIL Open Font License 1.1 ([licenses](assets/pdf-fonts)), and the other bundled packages
+[MIT](LICENSE). Treepad is an original project, not a fork. The Noto Sans JP and Noto Emoji fonts used for
+PDFs are licensed under the SIL Open Font License 1.1 ([licenses](assets/pdf-fonts)). The bundled packages
 (unified, remark, pdf-lib, fontkit and their dependencies) keep their own licenses, which the release build
 reproduces at the top of `main.js`.
 
@@ -157,5 +164,8 @@ Markdown ノートを開き、リボンのアイコンかコマンド「Treepad:
 
 ### プライバシー
 
-通信は行わず、データの収集や利用状況の計測もしません。保管庫のノートとプラグインのフォルダー以外は読み書き
-しません。
+データの収集や利用状況の計測はしません。通信は、初めて PDF を保存するときに、PDF 用のフォント（Noto Sans JP と
+Noto Emoji、約4MB）をこのリポジトリのリリースから一度だけダウンロードすることだけです。ダウンロードしたフォントは
+プラグインに組み込んだチェックサムで確かめてから、プラグインのフォルダーに保存します。Obsidian Sync で同期できる
+大きさに保つため、フォントはプラグイン本体に含めていません。ダウンロードの前には保存の確認画面でお知らせし、
+それ以外はオフラインで使えます。保管庫のノートとプラグインのフォルダー以外は読み書きしません。

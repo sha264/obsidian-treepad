@@ -1,6 +1,7 @@
 @import '../src/tree.css';
 
-.treepad-plugin-content{display:flex;flex-direction:column;padding:0!important}
+/* Outranks Obsidian's view padding through specificity. */
+.workspace-leaf-content .view-content.treepad-plugin-content{display:flex;flex-direction:column;padding:0}
 .treepad-plugin-view{position:relative;display:flex;flex:1;min-height:0;flex-direction:column}
 .treepad-plugin-view .treepad-tree{
   --ink:var(--text-normal);
@@ -34,6 +35,8 @@
 }
 .treepad-plugin-view .treepad-tree :where(*){box-sizing:border-box}
 .treepad-plugin-view .treepad-tree button{cursor:pointer;height:auto;box-shadow:none}
+/* Obsidian styles focused text areas; keep the in-tree editor borderless as in the Web version. */
+.treepad-plugin-view .treepad-tree .node-edit,.treepad-plugin-view .treepad-tree .node-edit:is(:focus,:focus-visible,:hover){border:0;outline:0;box-shadow:none}
 /* Obsidian's button styles outrank the shared :where() rules, so restate the Web version's control sizes. */
 .treepad-plugin-view .treepad-tree :is(.node-add,.node-add-sibling,.node-importance,.node-controls button){
   width:24px;height:24px;min-width:0;padding:0;font-weight:inherit;font-size:inherit;
@@ -91,4 +94,4 @@
 .treepad-plugin-file{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 10px;color:var(--text-muted);font-size:12px}
 .treepad-plugin-status{position:absolute;bottom:12px;left:50%;z-index:40;width:max-content;max-width:calc(100% - 16px);padding:8px 12px;border-radius:8px;transform:translateX(-50%);background:var(--background-secondary);color:var(--text-normal);font-size:12px;box-shadow:var(--shadow-s);pointer-events:none}
 .treepad-plugin-status[hidden]{display:none}
-.treepad-plugin-preview-selected{background:var(--text-selection)!important;border-radius:4px;box-shadow:0 0 0 3px var(--text-selection)}
+.markdown-reading-view .markdown-preview-view .treepad-plugin-preview-selected{background:var(--text-selection);border-radius:4px;box-shadow:0 0 0 3px var(--text-selection)}
