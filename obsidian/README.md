@@ -1,6 +1,6 @@
 # Treepad plugin downloads
 
-**19 downloads** as of 2026-12-02 03:52:14 UTC.
+**19 downloads** as of 2026-12-02 04:54:39 UTC.
 
 ![Cumulative downloads from the available readings, up to 30 days (UTC)](downloads.svg)
 
@@ -10,12 +10,13 @@
 
 Each observation sums the GitHub download counters for `main.js` across all published [releases](https://github.com/sha264/obsidian-treepad/releases), including prereleases. The counters include updates and direct GitHub downloads. Deleted or replaced assets can reduce the total.
 
-GitHub Actions is scheduled every two hours at minute 17 of odd-numbered UTC hours. The timestamps record when the API was read, in UTC. Daily changes compare the readings from the 23:00 UTC hour on two consecutive days. A missing reading leaves a gap.
+GitHub Actions is scheduled every two hours at minute 17 of odd-numbered UTC hours. The cumulative chart connects observed totals at the actual UTC reading times. Daily changes compare the readings from the 23:00 UTC hour on two consecutive days. Missing readings leave gaps in the daily chart.
 
 ## Latest observations
 
 | Observed at (UTC) | Downloads |
 | --- | ---: |
+| 2026-12-02 04:54:39 | 19 |
 | 2026-12-02 03:52:14 | 19 |
 | 2026-12-01 21:22:48 | 11 |
 | 2026-12-01 20:10:39 | 10 |
