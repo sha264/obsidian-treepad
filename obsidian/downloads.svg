@@ -4,16 +4,17 @@
   <g fill="#24292f" font-family="system-ui,sans-serif" font-size="13">
     <text x="84" y="26" font-weight="600">Cumulative downloads</text>
     <path d="M84 216.00H856" fill="none" stroke="#8c959f"/><text x="75" y="216.00" dy=".35em" text-anchor="end">0</text>
-    <path d="M84 181.20H856" fill="none" stroke="#d0d7de"/><text x="75" y="181.20" dy=".35em" text-anchor="end">20</text>
-    <path d="M84 146.40H856" fill="none" stroke="#d0d7de"/><text x="75" y="146.40" dy=".35em" text-anchor="end">40</text>
-    <path d="M84 111.60H856" fill="none" stroke="#d0d7de"/><text x="75" y="111.60" dy=".35em" text-anchor="end">60</text>
-    <path d="M84 76.80H856" fill="none" stroke="#d0d7de"/><text x="75" y="76.80" dy=".35em" text-anchor="end">80</text>
-    <path d="M84 42.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="42.00" dy=".35em" text-anchor="end">100</text>
-    <text x="129.07" y="242" text-anchor="middle">2026-12-02</text>
-    <text x="412.05" y="242" text-anchor="middle">2026-12-03</text>
-    <text x="695.02" y="242" text-anchor="middle">2026-12-04</text>
-    <path d="M84.00 198.60 L98.18 196.86 L174.71 182.94 L186.97 182.94 L343.96 170.76 L628.04 95.94 L650.01 95.94 L743.79 71.58 L782.40 57.66 L820.57 52.44 L856.00 43.74" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
-    <g fill="#0969da"><circle cx="84.00" cy="198.60" r="3"/><circle cx="856.00" cy="43.74" r="3"/></g>
+    <path d="M84 187.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="187.00" dy=".35em" text-anchor="end">20</text>
+    <path d="M84 158.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="158.00" dy=".35em" text-anchor="end">40</text>
+    <path d="M84 129.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="129.00" dy=".35em" text-anchor="end">60</text>
+    <path d="M84 100.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="100.00" dy=".35em" text-anchor="end">80</text>
+    <path d="M84 71.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="71.00" dy=".35em" text-anchor="end">100</text>
+    <path d="M84 42.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="42.00" dy=".35em" text-anchor="end">120</text>
+    <text x="126.94" y="242" text-anchor="middle">2026-12-02</text>
+    <text x="396.51" y="242" text-anchor="middle">2026-12-03</text>
+    <text x="666.09" y="242" text-anchor="middle">2026-12-04</text>
+    <path d="M84.00 201.50 L97.51 200.05 L170.41 188.45 L182.10 188.45 L331.66 178.30 L602.28 115.95 L623.21 115.95 L712.55 95.65 L749.33 84.05 L785.70 79.70 L819.45 72.45 L856.00 69.55" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
+    <g fill="#0969da"><circle cx="84.00" cy="201.50" r="3"/><circle cx="856.00" cy="69.55" r="3"/></g>
     <text x="470" y="263" text-anchor="middle" fill="#57606a">UTC</text>
   </g>
 </svg>

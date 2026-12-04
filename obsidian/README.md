@@ -1,6 +1,6 @@
 # Treepad plugin downloads
 
-**99 downloads** as of 2026-12-04 13:39:09 UTC.
+**101 downloads** as of 2026-12-04 16:54:24 UTC.
 
 ![Cumulative downloads from the available readings, up to 30 days (UTC)](downloads.svg)
 
@@ -16,6 +16,7 @@ GitHub Actions is scheduled every two hours at minute 17 of odd-numbered UTC hou
 
 | Observed at (UTC) | Downloads |
 | --- | ---: |
+| 2026-12-04 16:54:24 | 101 |
 | 2026-12-04 13:39:09 | 99 |
 | 2026-12-04 10:38:53 | 94 |
 | 2026-12-04 07:24:37 | 91 |
