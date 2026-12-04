@@ -4,16 +4,18 @@
   <g fill="#24292f" font-family="system-ui,sans-serif" font-size="13">
     <text x="84" y="26" font-weight="600">Cumulative downloads</text>
     <path d="M84 216.00H856" fill="none" stroke="#8c959f"/><text x="75" y="216.00" dy=".35em" text-anchor="end">0</text>
-    <path d="M84 172.50H856" fill="none" stroke="#d0d7de"/><text x="75" y="172.50" dy=".35em" text-anchor="end">20</text>
-    <path d="M84 129.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="129.00" dy=".35em" text-anchor="end">40</text>
-    <path d="M84 85.50H856" fill="none" stroke="#d0d7de"/><text x="75" y="85.50" dy=".35em" text-anchor="end">60</text>
-    <path d="M84 42.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="42.00" dy=".35em" text-anchor="end">80</text>
-    <text x="145.47" y="242" text-anchor="middle">12-02 00:00</text>
-    <text x="338.45" y="242" text-anchor="middle">12-02 12:00</text>
-    <text x="531.43" y="242" text-anchor="middle">12-03 00:00</text>
-    <text x="724.41" y="242" text-anchor="middle">12-03 12:00</text>
-    <path d="M84.00 194.25 L103.34 192.07 L207.72 174.68 L224.45 174.68 L438.57 159.45 L826.03 65.93 L856.00 65.93" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
-    <g fill="#0969da"><circle cx="84.00" cy="194.25" r="3"/><circle cx="856.00" cy="65.93" r="3"/></g>
+    <path d="M84 181.20H856" fill="none" stroke="#d0d7de"/><text x="75" y="181.20" dy=".35em" text-anchor="end">20</text>
+    <path d="M84 146.40H856" fill="none" stroke="#d0d7de"/><text x="75" y="146.40" dy=".35em" text-anchor="end">40</text>
+    <path d="M84 111.60H856" fill="none" stroke="#d0d7de"/><text x="75" y="111.60" dy=".35em" text-anchor="end">60</text>
+    <path d="M84 76.80H856" fill="none" stroke="#d0d7de"/><text x="75" y="76.80" dy=".35em" text-anchor="end">80</text>
+    <path d="M84 42.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="42.00" dy=".35em" text-anchor="end">100</text>
+    <text x="136.73" y="242" text-anchor="middle">12-02 00:00</text>
+    <text x="302.29" y="242" text-anchor="middle">12-02 12:00</text>
+    <text x="467.84" y="242" text-anchor="middle">12-03 00:00</text>
+    <text x="633.39" y="242" text-anchor="middle">12-03 12:00</text>
+    <text x="798.94" y="242" text-anchor="middle">12-04 00:00</text>
+    <path d="M84.00 198.60 L100.59 196.86 L190.13 182.94 L204.49 182.94 L388.18 170.76 L720.57 95.94 L746.27 95.94 L856.00 71.58" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
+    <g fill="#0969da"><circle cx="84.00" cy="198.60" r="3"/><circle cx="856.00" cy="71.58" r="3"/></g>
     <text x="470" y="263" text-anchor="middle" fill="#57606a">UTC</text>
   </g>
 </svg>
