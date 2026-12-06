@@ -1,11 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="940" height="112" viewBox="0 0 940 112" role="img" aria-labelledby="title">
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="280" viewBox="0 0 940 280" role="img" aria-labelledby="title">
   <title id="title">Daily download change</title>
-  <rect width="940" height="112" rx="8" fill="#fff"/>
+  <rect width="940" height="280" rx="8" fill="#fff"/>
   <g fill="#24292f" font-family="system-ui,sans-serif" font-size="13">
     <text x="84" y="26" font-weight="600">Daily download change</text>
-    
-    
-    <text x="470" y="72" text-anchor="middle">Waiting for two consecutive daily readings</text>
-    
+    <path d="M84 216.00H856" fill="none" stroke="#8c959f"/><text x="75" y="216.00" dy=".35em" text-anchor="end">0</text>
+    <path d="M84 172.50H856" fill="none" stroke="#d0d7de"/><text x="75" y="172.50" dy=".35em" text-anchor="end">20</text>
+    <path d="M84 129.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="129.00" dy=".35em" text-anchor="end">40</text>
+    <path d="M84 85.50H856" fill="none" stroke="#d0d7de"/><text x="75" y="85.50" dy=".35em" text-anchor="end">60</text>
+    <path d="M84 42.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="42.00" dy=".35em" text-anchor="end">80</text>
+    <text x="212.67" y="242" text-anchor="middle">2026-12-03</text>
+    <text x="470.00" y="242" text-anchor="middle">2026-12-04</text>
+    <text x="727.33" y="242" text-anchor="middle">2026-12-05</text>
+    <rect x="187.67" y="200.78" width="50.00" height="15.22" fill="#0969da"><title>2026-12-03 JST: 7</title></rect>
+    <rect x="445.00" y="57.22" width="50.00" height="158.78" fill="#0969da"><title>2026-12-04 JST: 73</title></rect>
+    <rect x="702.33" y="200.78" width="50.00" height="15.22" fill="#0969da"><title>2026-12-05 JST: 7</title></rect>
+    <text x="470" y="263" text-anchor="middle" fill="#57606a">JST</text>
   </g>
 </svg>

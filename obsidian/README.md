@@ -1,41 +1,41 @@
 # Treepad plugin downloads
 
-**125 downloads** as of 2026-12-06 08:00:42 UTC.
+**125 downloads** as of 2026-12-06 17:00:42 JST.
 
-![Cumulative downloads from the available readings, up to 30 days (UTC)](downloads.svg)
+![Cumulative downloads from the available readings, up to 30 days (JST)](downloads.svg)
 
-![Daily download changes from the available readings, up to 30 days (UTC)](daily-downloads.svg)
+![Daily download changes from the available readings, up to 30 days (JST)](daily-downloads.svg)
 
 [Cumulative CSV](downloads.csv) · [Per-version CSV](downloads-by-version.csv) · [Collection runs](https://github.com/sha264/obsidian-treepad/actions/workflows/download-stats.yml)
 
 Each observation sums the GitHub download counters for `main.js` across all published [releases](https://github.com/sha264/obsidian-treepad/releases), including prereleases. The counters include updates and direct GitHub downloads. Deleted or replaced assets can reduce the total.
 
-GitHub Actions is scheduled every two hours at minute 17 of odd-numbered UTC hours. The cumulative chart connects observed totals at the actual UTC reading times. Daily changes compare the readings from the 23:00 UTC hour on two consecutive days. Missing readings leave gaps in the daily chart.
+GitHub Actions is scheduled every two hours at minute 17 of even-numbered JST hours (odd-numbered UTC hours); scheduled runs can be delayed or skipped. Times on this page and in the charts are Japan Standard Time (JST, UTC+9), while the CSV files keep UTC timestamps. The cumulative chart connects observed totals at the actual reading times. Days run from 00:00 to 24:00 JST: each day's change is its last reading minus the previous day's last reading, so the interval between the two readings is not exactly 24 hours. A day appears once a reading from a later day exists, and a day without readings leaves a gap in the daily chart.
 
 ## Latest observations
 
-| Observed at (UTC) | Downloads |
+| Observed at (JST) | Downloads |
 | --- | ---: |
-| 2026-12-06 08:00:42 | 125 |
-| 2026-12-06 07:26:04 | 116 |
-| 2026-12-06 04:46:20 | 113 |
-| 2026-12-06 02:23:24 | 111 |
-| 2026-12-05 21:17:04 | 110 |
-| 2026-12-05 15:26:21 | 109 |
-| 2026-12-05 11:52:34 | 106 |
-| 2026-12-05 09:22:32 | 105 |
-| 2026-12-05 02:53:29 | 103 |
-| 2026-12-05 00:07:00 | 103 |
-| 2026-12-04 19:42:51 | 102 |
-| 2026-12-04 16:54:24 | 101 |
-| 2026-12-04 13:39:09 | 99 |
-| 2026-12-04 10:38:53 | 94 |
-| 2026-12-04 07:24:37 | 91 |
-| 2026-12-04 04:08:09 | 83 |
-| 2026-12-03 20:10:56 | 69 |
-| 2026-12-03 18:19:08 | 69 |
-| 2026-12-02 18:13:32 | 26 |
-| 2026-12-02 04:54:39 | 19 |
-| 2026-12-02 03:52:14 | 19 |
-| 2026-12-01 21:22:48 | 11 |
-| 2026-12-01 20:10:39 | 10 |
+| 2026-12-06 17:00:42 | 125 |
+| 2026-12-06 16:26:04 | 116 |
+| 2026-12-06 13:46:20 | 113 |
+| 2026-12-06 11:23:24 | 111 |
+| 2026-12-06 06:17:04 | 110 |
+| 2026-12-06 00:26:21 | 109 |
+| 2026-12-05 20:52:34 | 106 |
+| 2026-12-05 18:22:32 | 105 |
+| 2026-12-05 11:53:29 | 103 |
+| 2026-12-05 09:07:00 | 103 |
+| 2026-12-05 04:42:51 | 102 |
+| 2026-12-05 01:54:24 | 101 |
+| 2026-12-04 22:39:09 | 99 |
+| 2026-12-04 19:38:53 | 94 |
+| 2026-12-04 16:24:37 | 91 |
+| 2026-12-04 13:08:09 | 83 |
+| 2026-12-04 05:10:56 | 69 |
+| 2026-12-04 03:19:08 | 69 |
+| 2026-12-03 03:13:32 | 26 |
+| 2026-12-02 13:54:39 | 19 |
+| 2026-12-02 12:52:14 | 19 |
+| 2026-12-02 06:22:48 | 11 |
+| 2026-12-02 05:10:39 | 10 |
