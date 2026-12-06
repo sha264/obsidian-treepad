@@ -7,12 +7,12 @@
     <path d="M84 158.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="158.00" dy=".35em" text-anchor="end">50</text>
     <path d="M84 100.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="100.00" dy=".35em" text-anchor="end">100</text>
     <path d="M84 42.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="42.00" dy=".35em" text-anchor="end">150</text>
-    <text x="218.75" y="242" text-anchor="middle">2026-12-03</text>
-    <text x="390.57" y="242" text-anchor="middle">2026-12-04</text>
-    <text x="562.39" y="242" text-anchor="middle">2026-12-05</text>
-    <text x="734.21" y="242" text-anchor="middle">2026-12-06</text>
-    <path d="M84.00 204.40 L92.61 203.24 L139.08 193.96 L146.52 193.96 L241.85 185.84 L414.33 135.96 L427.67 135.96 L484.61 119.72 L508.06 110.44 L531.24 106.96 L552.75 101.16 L576.04 98.84 L596.14 97.68 L627.66 96.52 L647.53 96.52 L693.94 94.20 L711.85 93.04 L737.36 89.56 L779.20 88.40 L815.75 87.24 L832.81 84.92 L851.87 81.44 L856.00 71.00" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
-    <g fill="#0969da"><circle cx="84.00" cy="204.40" r="3"/><circle cx="856.00" cy="71.00" r="3"/></g>
+    <text x="217.52" y="242" text-anchor="middle">2026-12-03</text>
+    <text x="387.76" y="242" text-anchor="middle">2026-12-04</text>
+    <text x="558.01" y="242" text-anchor="middle">2026-12-05</text>
+    <text x="728.26" y="242" text-anchor="middle">2026-12-06</text>
+    <path d="M84.00 204.40 L92.53 203.24 L138.57 193.96 L145.95 193.96 L240.40 185.84 L411.31 135.96 L424.53 135.96 L480.95 119.72 L504.17 110.44 L527.14 106.96 L548.45 101.16 L571.54 98.84 L591.45 97.68 L622.68 96.52 L642.36 96.52 L688.36 94.20 L706.10 93.04 L731.37 89.56 L772.84 88.40 L809.05 87.24 L825.95 84.92 L844.84 81.44 L848.93 71.00 L856.00 67.52" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
+    <g fill="#0969da"><circle cx="84.00" cy="204.40" r="3"/><circle cx="856.00" cy="67.52" r="3"/></g>
     <text x="470" y="263" text-anchor="middle" fill="#57606a">JST</text>
   </g>
 </svg>
