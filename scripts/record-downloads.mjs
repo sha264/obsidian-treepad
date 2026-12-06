@@ -10,6 +10,11 @@ const hourMs = 60 * minuteMs;
 const dayMs = 24 * hourMs;
 const chartDays = 30;
 const hour = time => Math.floor(time / hourMs);
+// History stays in UTC; charts, tables and daily boundaries use Japan Standard Time (UTC+9, no DST).
+const jstOffsetMs = 9 * hourMs;
+const jstIso = time => new Date(time + jstOffsetMs).toISOString();
+const jstDayStart = time => Math.floor((time + jstOffsetMs) / dayMs) * dayMs - jstOffsetMs;
+const jstText = time => jstIso(time).slice(0, 19).replace('T', ' ');
 
 export async function fetchDownloads(fetchPage = fetch) {
   const headers = {Accept: 'application/vnd.github+json'};
@@ -81,7 +86,7 @@ function countAxis(counts) {
 
 function dateLabels(positions, x, format) {
   return positions.map(time =>
-    `<text x="${x(time)}" y="242" text-anchor="middle">${format(new Date(time).toISOString())}</text>`);
+    `<text x="${x(time)}" y="242" text-anchor="middle">${format(jstIso(time))}</text>`);
 }
 
 function chartSvg(title, grid, dates, series, timeLabel) {
@@ -111,9 +116,10 @@ function renderCumulativeChart(history) {
   const {y, grid} = countAxis(points.map(({downloads}) => downloads));
   const step = [15, 30, 60, 120, 240, 360, 720, 1440, 2880, 4320, 7200, 10080]
     .map(minutes => minutes * minuteMs).find(interval => interval * 5 >= end - start);
-  const date = new Date(start).toISOString().slice(0, 10);
-  const oneDay = date === new Date(end).toISOString().slice(0, 10);
-  const dates = dateLabels(ticks(Math.ceil(start / step) * step, end, step), x, iso => {
+  const date = jstIso(start).slice(0, 10);
+  const oneDay = date === jstIso(end).slice(0, 10);
+  const firstTick = Math.ceil((start + jstOffsetMs) / step) * step - jstOffsetMs;
+  const dates = dateLabels(ticks(firstTick, end, step), x, iso => {
     if (step >= dayMs) return iso.slice(0, 10);
     if (oneDay) return iso.slice(11, 16);
     return iso.slice(5, 16).replace('T', ' ');
@@ -128,24 +134,26 @@ function renderCumulativeChart(history) {
   }
   const series = `<path d="${path.join(' ')}" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
     <g fill="#0969da">${markers.join('')}</g>`;
-  return chartSvg('Cumulative downloads', grid, dates, series, oneDay ? `${date} UTC` : 'UTC');
+  return chartSvg('Cumulative downloads', grid, dates, series, oneDay ? `${date} JST` : 'JST');
 }
 
+// Each JST day closes with its last reading; a day's change is measured from the
+// previous JST day's closing reading. Days without a reading leave gaps, and the
+// day of the latest reading is left out until a reading from a later day closes it.
 export function dailyChanges(history) {
-  const closingReadings = history.filter(({time}) => hour(time) % 24 === 23);
+  const closingReadings = new Map();
+  for (const reading of history) closingReadings.set(jstDayStart(reading.time), reading);
+  const openDay = history.length ? jstDayStart(history.at(-1).time) : undefined;
   const changes = [];
-  for (const [index, reading] of closingReadings.entries()) {
-    const previous = closingReadings[index - 1];
-    if (previous && hour(reading.time) - hour(previous.time) === 24) {
-      const time = Math.floor(reading.time / dayMs) * dayMs;
-      changes.push({time, downloads: reading.downloads - previous.downloads});
-    }
+  for (const [time, reading] of closingReadings) {
+    const previous = closingReadings.get(time - dayMs);
+    if (previous && time !== openDay) changes.push({time, downloads: reading.downloads - previous.downloads});
   }
   return changes;
 }
 
 function renderDailyChart(history) {
-  const cutoff = Math.floor(history.at(-1).time / dayMs) * dayMs - (chartDays - 1) * dayMs;
+  const cutoff = jstDayStart(history.at(-1).time) - (chartDays - 1) * dayMs;
   const changes = dailyChanges(history.filter(({time}) => time >= cutoff - dayMs))
     .filter(({time}) => time >= cutoff);
   if (!changes.length) {
@@ -165,32 +173,32 @@ function renderDailyChart(history) {
     const top = downloads === 0 ? zero - 2 : Math.min(zero, value);
     const height = downloads === 0 ? 2 : Math.abs(value - zero);
     const color = downloads < 0 ? '#bc4c00' : '#0969da';
-    return `<rect x="${(Number(x(time + dayMs / 2)) - width / 2).toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${height.toFixed(2)}" fill="${color}"><title>${new Date(time).toISOString().slice(0, 10)} UTC: ${downloads}</title></rect>`;
+    return `<rect x="${(Number(x(time + dayMs / 2)) - width / 2).toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${height.toFixed(2)}" fill="${color}"><title>${jstIso(time).slice(0, 10)} JST: ${downloads}</title></rect>`;
   });
-  return chartSvg('Daily download change', grid, dates, bars.join('\n    '), 'UTC');
+  return chartSvg('Daily download change', grid, dates, bars.join('\n    '), 'JST');
 }
 
 function renderReadme(history) {
   const latest = history.at(-1);
-  const rows = history.slice(-24).reverse().map(({observedAt, downloads}) =>
-    `| ${observedAt.slice(0, 19).replace('T', ' ')} | ${downloads} |`).join('\n');
+  const rows = history.slice(-24).reverse().map(({time, downloads}) =>
+    `| ${jstText(time)} | ${downloads} |`).join('\n');
   return `# Treepad plugin downloads
 
-**${latest.downloads} downloads** as of ${latest.observedAt.slice(0, 19).replace('T', ' ')} UTC.
+**${latest.downloads} downloads** as of ${jstText(latest.time)} JST.
 
-![Cumulative downloads from the available readings, up to 30 days (UTC)](downloads.svg)
+![Cumulative downloads from the available readings, up to 30 days (JST)](downloads.svg)
 
-![Daily download changes from the available readings, up to 30 days (UTC)](daily-downloads.svg)
+![Daily download changes from the available readings, up to 30 days (JST)](daily-downloads.svg)
 
 [Cumulative CSV](downloads.csv) · [Per-version CSV](downloads-by-version.csv) · [Collection runs](https://github.com/${repository}/actions/workflows/download-stats.yml)
 
 Each observation sums the GitHub download counters for \`main.js\` across all published [releases](https://github.com/${repository}/releases), including prereleases. The counters include updates and direct GitHub downloads. Deleted or replaced assets can reduce the total.
 
-GitHub Actions is scheduled every two hours at minute 17 of odd-numbered UTC hours. The cumulative chart connects observed totals at the actual UTC reading times. Daily changes compare the readings from the 23:00 UTC hour on two consecutive days. Missing readings leave gaps in the daily chart.
+GitHub Actions is scheduled every two hours at minute 17 of even-numbered JST hours (odd-numbered UTC hours); scheduled runs can be delayed or skipped. Times on this page and in the charts are Japan Standard Time (JST, UTC+9), while the CSV files keep UTC timestamps. The cumulative chart connects observed totals at the actual reading times. Days run from 00:00 to 24:00 JST: each day's change is its last reading minus the previous day's last reading, so the interval between the two readings is not exactly 24 hours. A day appears once a reading from a later day exists, and a day without readings leaves a gap in the daily chart.
 
 ## Latest observations
 
-| Observed at (UTC) | Downloads |
+| Observed at (JST) | Downloads |
 | --- | ---: |
 ${rows}
 `;

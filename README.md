@@ -105,7 +105,7 @@ uncommon forms of bare URLs may stay plain text.
 
 ## Development
 
-[Download history](https://github.com/sha264/obsidian-treepad/tree/download-stats/obsidian) shows GitHub release downloads collected every two hours, per-version counts and daily changes.
+[Download history](https://github.com/sha264/obsidian-treepad/tree/download-stats/obsidian) shows GitHub release downloads collected every two hours, per-version counts and daily changes. Times and daily boundaries are shown in JST; the CSV files keep UTC timestamps.
 
 The plugin shares its Markdown parser and tree interface with the [Treepad web app](https://treepad.pages.dev/),
 and this repository is exported from that shared source. Bug reports and ideas are welcome as
