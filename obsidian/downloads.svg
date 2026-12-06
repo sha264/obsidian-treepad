@@ -7,13 +7,13 @@
     <path d="M84 158.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="158.00" dy=".35em" text-anchor="end">50</text>
     <path d="M84 100.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="100.00" dy=".35em" text-anchor="end">100</text>
     <path d="M84 42.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="42.00" dy=".35em" text-anchor="end">150</text>
-    <text x="111.51" y="242" text-anchor="middle">2026-12-02</text>
-    <text x="284.26" y="242" text-anchor="middle">2026-12-03</text>
-    <text x="457.00" y="242" text-anchor="middle">2026-12-04</text>
-    <text x="629.75" y="242" text-anchor="middle">2026-12-05</text>
-    <text x="802.49" y="242" text-anchor="middle">2026-12-06</text>
-    <path d="M84.00 204.40 L92.66 203.24 L139.37 193.96 L146.86 193.96 L242.70 185.84 L416.11 135.96 L429.52 135.96 L486.77 119.72 L510.34 110.44 L533.64 106.96 L555.27 101.16 L578.69 98.84 L598.90 97.68 L630.59 96.52 L650.56 96.52 L697.23 94.20 L715.23 93.04 L740.87 89.56 L782.94 88.40 L819.69 87.24 L836.84 84.92 L856.00 81.44" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
-    <g fill="#0969da"><circle cx="84.00" cy="204.40" r="3"/><circle cx="856.00" cy="81.44" r="3"/></g>
+    <text x="111.37" y="242" text-anchor="middle">2026-12-02</text>
+    <text x="283.19" y="242" text-anchor="middle">2026-12-03</text>
+    <text x="455.00" y="242" text-anchor="middle">2026-12-04</text>
+    <text x="626.82" y="242" text-anchor="middle">2026-12-05</text>
+    <text x="798.64" y="242" text-anchor="middle">2026-12-06</text>
+    <path d="M84.00 204.40 L92.61 203.24 L139.08 193.96 L146.52 193.96 L241.85 185.84 L414.33 135.96 L427.67 135.96 L484.61 119.72 L508.06 110.44 L531.24 106.96 L552.75 101.16 L576.04 98.84 L596.14 97.68 L627.66 96.52 L647.53 96.52 L693.94 94.20 L711.85 93.04 L737.36 89.56 L779.20 88.40 L815.75 87.24 L832.81 84.92 L851.87 81.44 L856.00 71.00" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
+    <g fill="#0969da"><circle cx="84.00" cy="204.40" r="3"/><circle cx="856.00" cy="71.00" r="3"/></g>
     <text x="470" y="263" text-anchor="middle" fill="#57606a">UTC</text>
   </g>
 </svg>
