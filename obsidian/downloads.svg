@@ -7,10 +7,10 @@
     <path d="M84 158.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="158.00" dy=".35em" text-anchor="end">50</text>
     <path d="M84 100.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="100.00" dy=".35em" text-anchor="end">100</text>
     <path d="M84 42.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="42.00" dy=".35em" text-anchor="end">150</text>
-    <text x="204.00" y="242" text-anchor="middle">2026-12-03</text>
-    <text x="510.03" y="242" text-anchor="middle">2026-12-05</text>
-    <text x="816.06" y="242" text-anchor="middle">2026-12-07</text>
-    <path d="M84.00 204.40 L91.67 203.24 L133.05 193.96 L139.68 193.96 L224.57 185.84 L378.18 135.96 L390.06 135.96 L440.77 119.72 L461.64 110.44 L482.29 106.96 L501.44 101.16 L522.19 98.84 L540.09 97.68 L568.16 96.52 L585.85 96.52 L627.19 94.20 L643.13 93.04 L665.85 89.56 L703.11 88.40 L735.66 87.24 L750.85 84.92 L767.82 81.44 L771.51 71.00 L777.86 67.52 L784.28 64.04 L795.80 64.04 L814.54 64.04 L856.00 59.40" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
+    <text x="198.95" y="242" text-anchor="middle">2026-12-03</text>
+    <text x="492.10" y="242" text-anchor="middle">2026-12-05</text>
+    <text x="785.24" y="242" text-anchor="middle">2026-12-07</text>
+    <path d="M84.00 204.40 L91.34 203.24 L130.98 193.96 L137.34 193.96 L218.65 185.84 L365.80 135.96 L377.18 135.96 L425.75 119.72 L445.75 110.44 L465.52 106.96 L483.87 101.16 L503.74 98.84 L520.89 97.68 L547.78 96.52 L564.72 96.52 L604.32 94.20 L619.59 93.04 L641.35 89.56 L677.05 88.40 L708.23 87.24 L722.78 84.92 L739.04 81.44 L742.56 71.00 L748.65 67.52 L754.81 64.04 L765.84 64.04 L783.79 64.04 L823.50 59.40 L856.00 59.40" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
     <g fill="#0969da"><circle cx="84.00" cy="204.40" r="3"/><circle cx="856.00" cy="59.40" r="3"/></g>
     <text x="470" y="263" text-anchor="middle" fill="#57606a">JST</text>
   </g>
