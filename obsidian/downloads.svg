@@ -7,10 +7,10 @@
     <path d="M84 158.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="158.00" dy=".35em" text-anchor="end">50</text>
     <path d="M84 100.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="100.00" dy=".35em" text-anchor="end">100</text>
     <path d="M84 42.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="42.00" dy=".35em" text-anchor="end">150</text>
-    <text x="191.35" y="242" text-anchor="middle">2026-12-03</text>
-    <text x="465.10" y="242" text-anchor="middle">2026-12-05</text>
-    <text x="738.85" y="242" text-anchor="middle">2026-12-07</text>
-    <path d="M84.00 204.40 L90.86 203.24 L127.88 193.96 L133.81 193.96 L209.74 185.84 L347.15 135.96 L357.78 135.96 L403.14 119.72 L421.81 110.44 L440.28 106.96 L457.41 101.16 L475.97 98.84 L491.98 97.68 L517.09 96.52 L532.92 96.52 L569.89 94.20 L584.16 93.04 L604.48 89.56 L637.81 88.40 L666.93 87.24 L680.52 84.92 L695.70 81.44 L698.99 71.00 L704.68 67.52 L710.42 64.04 L720.73 64.04 L737.49 64.04 L774.57 59.40 L804.92 59.40 L843.90 57.08 L856.00 52.44" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
+    <text x="189.99" y="242" text-anchor="middle">2026-12-03</text>
+    <text x="460.30" y="242" text-anchor="middle">2026-12-05</text>
+    <text x="730.60" y="242" text-anchor="middle">2026-12-07</text>
+    <path d="M84.00 204.40 L90.77 203.24 L127.32 193.96 L133.18 193.96 L208.16 185.84 L343.84 135.96 L354.33 135.96 L399.12 119.72 L417.56 110.44 L435.79 106.96 L452.71 101.16 L471.03 98.84 L486.84 97.68 L511.64 96.52 L527.26 96.52 L563.77 94.20 L577.86 93.04 L597.92 89.56 L630.84 88.40 L659.59 87.24 L673.00 84.92 L687.99 81.44 L691.24 71.00 L696.86 67.52 L702.53 64.04 L712.71 64.04 L729.26 64.04 L765.88 59.40 L795.84 59.40 L834.32 57.08 L846.28 52.44 L856.00 52.44" fill="none" stroke="#0969da" stroke-width="2" stroke-linejoin="round"/>
     <g fill="#0969da"><circle cx="84.00" cy="204.40" r="3"/><circle cx="856.00" cy="52.44" r="3"/></g>
     <text x="470" y="263" text-anchor="middle" fill="#57606a">JST</text>
   </g>
