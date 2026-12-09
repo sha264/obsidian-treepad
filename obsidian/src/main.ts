@@ -13,6 +13,8 @@ import {createTreePng} from '../../src/png-export.js';
 import {language, t} from './messages';
 
 const VIEW_TYPE = 'treepad-view';
+// How long a restored view waits for styles.css before saying so (it keeps waiting; #194).
+const STYLE_WAIT_NOTICE_MS = 5000;
 // The branch glyph from the Treepad app icon (public/icons/treepad-mark.svg), drawn like Obsidian's line icons.
 const ICON = 'treepad';
 // The glyph is centered and enlarged to the size of Obsidian's built-in icons, keeping their stroke width.
@@ -113,6 +115,7 @@ class TreepadView extends ItemView {
   private noticeTimer = 0;
   private previewRange: Range | null = null;
   private previewFrame = 0;
+  private stopWaitingForStyles: (() => void) | null = null;
 
   constructor(leaf: WorkspaceLeaf, private readonly plugin: TreepadPlugin) {
     super(leaf);
@@ -125,6 +128,10 @@ class TreepadView extends ItemView {
   async onOpen() {
     this.contentEl.classList.add('treepad-plugin-content');
     this.contentEl.replaceChildren();
+    // When the plugin is updated or turned off and on, Obsidian restores this view before it adds the new styles.css
+    // (#194). The tree measures its nodes when it lays them out, so it is built once the styles apply, not before.
+    const opening = this.request;
+    if (!await this.stylesApplied() || opening !== this.request) return;
     const panel = this.contentEl.createDiv('treepad-plugin-view');
     this.fileLabel = panel.createDiv('treepad-plugin-file');
     this.fileLabel.textContent = t('openMarkdown');
@@ -183,7 +190,36 @@ class TreepadView extends ItemView {
     await this.follow(this.plugin.currentFile());
   }
 
+  /**
+   * Resolves true once the plugin's styles.css applies to this view, false if the view closes first. The tree is
+   * never laid out without the styles: after a few seconds the view says so and keeps waiting, so styles that
+   * arrive late still bring the tree (#194).
+   */
+  private stylesApplied() {
+    const content = this.contentEl, win = content.win;
+    const applied = () => win.getComputedStyle(content).getPropertyValue('--treepad-styles').trim() !== '';
+    if (applied()) return Promise.resolve(true);
+    return new Promise<boolean>(resolve => {
+      let notice: HTMLElement | null = null;
+      const finish = (ok: boolean) => {
+        observer.disconnect();
+        win.clearTimeout(timer);
+        notice?.remove();
+        this.stopWaitingForStyles = null;
+        resolve(ok);
+      };
+      const observer = new MutationObserver(() => { if (applied()) finish(true); });
+      const timer = win.setTimeout(() => {
+        notice = content.createDiv({cls: 'treepad-plugin-styles-missing', text: t('stylesMissing')});
+        notice.setAttribute('role', 'status');
+      }, STYLE_WAIT_NOTICE_MS);
+      this.stopWaitingForStyles = () => finish(false);
+      observer.observe(content.doc.head, {childList: true, subtree: true, characterData: true, attributes: true});
+    });
+  }
+
   async onClose() {
+    this.stopWaitingForStyles?.();
     this.request++;
     this.revision++;
     this.tree?.destroy();

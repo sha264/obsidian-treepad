@@ -9,6 +9,7 @@ const pluginMessages = {
   openFailed: ['Treepadビューを開けませんでした', 'Could not open the Treepad view.'],
   backToNote: ['ノートに戻る', 'Back to note'],
   openMarkdown: ['Markdownファイルを開いてください', 'Open a Markdown file.'],
+  stylesMissing: ['Treepadのスタイルを読み込めていません。表示されない場合は、このビューを閉じて開き直すか、Obsidianを再起動してください', 'Treepad\'s styles have not loaded yet. If the tree does not appear, close and reopen this view or restart Obsidian.'],
   sourceModeRequired: ['元のMarkdownを編集モードで開いてから編集してください', 'Open the Markdown note in editing mode to edit the tree.'],
   diskChanged: ['編集中のMarkdownと保存済みファイルが一致しません。保存を確認してから、もう一度操作してください', 'The editor and saved note differ. Check the saved note and try again.'],
   rangeChanged: ['Markdownの編集範囲を照合できなかったため、文書を変更しませんでした', 'The Markdown ranges could not be verified. The note was left unchanged.'],

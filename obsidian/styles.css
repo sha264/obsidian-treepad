@@ -1,7 +1,7 @@
 @import '../src/tree.css';
 
-/* Outranks Obsidian's view padding through specificity. */
-.workspace-leaf-content .view-content.treepad-plugin-content{display:flex;flex-direction:column;padding:0}
+/* Outranks Obsidian's view padding through specificity. --treepad-styles tells the view this file is applied (main.ts, stylesApplied). */
+.workspace-leaf-content .view-content.treepad-plugin-content{--treepad-styles:1;display:flex;flex-direction:column;padding:0}
 .treepad-plugin-view{position:relative;display:flex;flex:1;min-height:0;flex-direction:column}
 .treepad-plugin-view .treepad-tree{
   --ink:var(--text-normal);
