@@ -19,6 +19,18 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`;
 
+const ISC_TERMS=`Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.`;
+
 function packageLocation(root,input){
   const normalized=input.replaceAll('\\','/');
   const marker='node_modules/';
@@ -46,6 +58,11 @@ async function readLicense(directory,license,manifest){
       const authors=[manifest.author,...manifest.contributors].map(person=>person.split(' <')[0]);
       return `Attribution from the package metadata: ${authors.join(', ')}\n\n${MIT_TERMS}`;
     }
+  }
+  // y-partyserver publishes no license file; its package metadata names the ISC license and the author.
+  if(license==='ISC'&&manifest.name==='y-partyserver'){
+    const author=typeof manifest.author==='string'?manifest.author:manifest.author?.name;
+    return `Attribution from the package metadata: Copyright (c) ${author.split(' <')[0]}\n\n${ISC_TERMS}`;
   }
   throw new Error(`License file not found: ${directory}`);
 }

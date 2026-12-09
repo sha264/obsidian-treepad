@@ -3,7 +3,7 @@ const MAX_SCALE = 2.5;
 const FIT_CONTROL_SPACE = 52;
 const clampScale = value => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
 
-export function createTreeViewport(viewport, stage, zoomLabel, translate) {
+export function createTreeViewport(viewport, stage, zoomLabel, translate, {onTransform = () => {}} = {}) {
   let scale = 1;
   let offsetX = 0;
   let offsetY = 0;
@@ -47,6 +47,7 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate) {
     if (transform !== renderedTransform) {
       renderedTransform = transform;
       stage.style.transform = transform;
+      onTransform();
     }
     if (focusTextScale !== undefined) {
       stage.style.setProperty('--treepad-edit-field-scale', String(focusTextScale / (scale * pageScale())));
@@ -77,7 +78,7 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate) {
     if (restoring) clearFocus();
   }
 
-  function moveSmoothly(target, done, onFrame) {
+  function moveSmoothly(target, done) {
     if (frame) cancelAnimationFrame(frame);
     const from = {scale, x: offsetX, y: offsetY};
     const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 230;
@@ -89,7 +90,6 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate) {
       offsetX = time === 1 ? target.x : from.x + (target.x - from.x) * eased;
       offsetY = time === 1 ? target.y : from.y + (target.y - from.y) * eased;
       render();
-      onFrame?.();
       frame = time < 1 ? requestAnimationFrame(paint) : 0;
       if (!frame) done?.();
     }
@@ -140,7 +140,7 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate) {
     return {reveal, restore};
   }
 
-  function fit({width, height, x = 0, y = 0}, {animate = false, onFrame} = {}) {
+  function fit({width, height, x = 0, y = 0}, {animate = false} = {}) {
     const bounds = viewport.getBoundingClientRect();
     if (bounds.width < 50 || bounds.height < 50) return;
     stopAnimation();
@@ -151,7 +151,7 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate) {
       const targetScale = Math.min(1, (bounds.width - horizontalInset) / width,
         (bounds.height - verticalInset) / height);
       moveSmoothly({scale: targetScale, x: (bounds.width - width * targetScale) / 2 - x * targetScale,
-        y: (bounds.height - height * targetScale) / 2 - y * targetScale}, undefined, onFrame);
+        y: (bounds.height - height * targetScale) / 2 - y * targetScale});
       return;
     }
     scale = Math.min(1, Math.max(MIN_SCALE, Math.min(
@@ -216,7 +216,7 @@ export function attachDesktopTreeInput(viewport, camera, {basicTouch = false, si
 
   viewport.addEventListener('pointerdown', event => {
     if ((!basicTouch && event.pointerType === 'touch') || event.button !== 0 ||
-        event.target.closest('button,label,.node,.touch-node-actions')) return;
+        event.target.closest('button,label,.node,.touch-node-actions,.mark-palette')) return;
     pan = {id: event.pointerId, ...point(event)};
     viewport.setPointerCapture(event.pointerId);
     viewport.classList.add('panning');
@@ -237,11 +237,13 @@ export function attachDesktopTreeInput(viewport, camera, {basicTouch = false, si
   }
 }
 
-export function attachTouchTreeInput(viewport, camera, {onTap, onDoubleTap, onMode, onGestureStart, onGestureEnd, signal}) {
+export function attachTouchTreeInput(viewport, camera, {onTap, onDoubleTap, onMode, onGestureStart, onGestureEnd,
+  acceptButtonPress = () => true, signal}) {
   const touches = new Map();
   let mode, tapTarget, tapTime, lastTap, first, second, zoom, initialDistance;
   let frame = 0, panX = 0, panY = 0;
-  let handledTap = false;
+  // The touch that the next synthesized click belongs to. Its click may only activate the button it started on.
+  let press;
 
   function paint() {
     frame = 0;
@@ -261,10 +263,16 @@ export function attachTouchTreeInput(viewport, camera, {onTap, onDoubleTap, onMo
   }
 
   viewport.addEventListener('pointerdown', event => {
-    handledTap = false;
-    if (event.pointerType !== 'touch') return;
+    if (event.pointerType !== 'touch') {
+      press = undefined;
+      return;
+    }
     if (!touches.size) onMode();
-    if (!touches.size && event.target.closest('button,input,textarea,.previewtools,.touch-node-actions')) {
+    if (!touches.size) {
+      const button = event.target.closest('button');
+      press = {button, accepted: !button || acceptButtonPress(button), handled: false};
+    }
+    if (!touches.size && event.target.closest('button,input,textarea,.previewtools,.touch-node-actions,.mark-palette')) {
       lastTap = undefined;
       return;
     }
@@ -317,7 +325,7 @@ export function attachTouchTreeInput(viewport, camera, {onTap, onDoubleTap, onMo
     }
     touches.delete(event.pointerId);
     if (mode === 'tap' && !cancelled) {
-      handledTap = true;
+      if (press) press.handled = true;
       const node = tapTarget.closest('.node');
       const held = event.timeStamp - tapTime >= 500;
       if (!held && node && lastTap?.node === node && event.timeStamp - lastTap.time <= 330) {
@@ -338,11 +346,15 @@ export function attachTouchTreeInput(viewport, camera, {onTap, onDoubleTap, onMo
   viewport.addEventListener('pointerup', event => finish(event, false), {signal});
   viewport.addEventListener('pointercancel', event => finish(event, true), {signal});
   viewport.addEventListener('click', event => {
-    // Revealing controls can move a button under the completed tap before Chrome dispatches its click.
-    if (!handledTap || !event.detail) return;
-    handledTap = false;
-    event.preventDefault();
-    event.stopPropagation();
+    if (!press || !event.detail) return;
+    const {button, accepted, handled} = press;
+    press = undefined;
+    // The tree or its controls can move between touchstart and the synthesized click, so the click can land
+    // on a button that was not under the finger when the touch began. Only the button that was pressed may act.
+    if (handled || !accepted || event.target.closest('button') !== button) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
   }, {capture: true, signal});
   viewport.addEventListener('lostpointercapture', event => {
     if (event.target === viewport) finish(event, true);

@@ -32,6 +32,10 @@
   --subtree-descendants:color-mix(in srgb,var(--interactive-accent) 18%,var(--background-primary));
   --important:#6b4219;
   --important-selected:#794924;
+  --mark-red:#6e2b27;--mark-yellow:#5b4e14;--mark-cyan:#1d5161;
+  --mark-blue:#2c3e72;--mark-purple:#4b3271;--mark-pink:#6a2b4d;
+  --mark-red-selected:#843632;--mark-yellow-selected:#6e5e1b;
+  --mark-cyan-selected:#276475;--mark-blue-selected:#384c88;--mark-purple-selected:#5b3e87;--mark-pink-selected:#7f365e;
 }
 .treepad-plugin-view .treepad-tree :where(*){box-sizing:border-box}
 .treepad-plugin-view .treepad-tree button{cursor:pointer;height:auto;box-shadow:none}
@@ -41,6 +45,14 @@
 .treepad-plugin-view .treepad-tree :is(.node-add,.node-add-sibling,.node-importance,.node-controls button){
   width:24px;height:24px;min-width:0;padding:0;font-weight:inherit;font-size:inherit;
 }
+.treepad-plugin-view .treepad-tree .mark-swatch{
+  width:var(--mark-swatch-size);height:var(--mark-swatch-size);min-width:0;padding:0;background-color:var(--mark-bg);
+}
+.treepad-plugin-view .treepad-tree .mark-clear{
+  width:var(--mark-swatch-size);height:var(--mark-swatch-size);min-width:0;padding:0;
+  border:1px solid var(--outline);background-color:var(--mark-clear-fill);
+}
+.treepad-plugin-view .treepad-tree .mark-clear:enabled:hover{background-color:var(--mark-clear-fill)}
 .treepad-plugin-view .treepad-tree .touch-node-actions :is(.node-add,.node-add-sibling,.node-importance,.node-controls button){
   width:var(--touch-node-control-size);height:var(--touch-node-control-size);
 }
@@ -56,7 +68,7 @@
 .treepad-plugin-view .treepad-tree :is(.node-add,.node-add-sibling,.node-importance){background-color:var(--surface)}
 .treepad-plugin-view .treepad-tree .node-controls button,
 .treepad-plugin-view .treepad-tree .node-controls button:disabled{background-color:transparent}
-.treepad-plugin-view .treepad-tree .node-importance[aria-pressed=true]{background-color:var(--important)}
+.treepad-plugin-view .treepad-tree .node-importance[data-mark]{background-color:var(--mark-bg)}
 .treepad-plugin-view .treepad-tree .node-edit{background-color:transparent}
 /* Same hover rules as the shared stylesheet: control buttons always, the zoom label only with a hover pointer.
    Obsidian's hover color is translucent, so layer it over an opaque base for controls that float over the tree. */
@@ -64,7 +76,7 @@
 .treepad-plugin-view .treepad-tree :is(.node-add,.node-add-sibling,.node-importance):hover{
   background-color:var(--surface);background-image:linear-gradient(var(--hover),var(--hover));
 }
-.treepad-plugin-view .treepad-tree .node-importance[aria-pressed=true]:hover{background-color:var(--important)}
+.treepad-plugin-view .treepad-tree .node-importance[data-mark]:hover{background-color:var(--mark-bg)}
 @media(hover:hover){
   .treepad-plugin-view .treepad-tree .zoomlabel:hover{background-color:var(--chrome);background-image:linear-gradient(var(--hover),var(--hover))}
 }
@@ -89,7 +101,7 @@
 .treepad-plugin-readonly{padding:0 10px 6px;color:var(--text-warning);font-size:12px}
 .markdown-source-view .cm-line.treepad-tree-line{background:var(--background-modifier-hover)}
 .cm-gutterElement.treepad-tree-line-gutter{background:var(--background-modifier-hover);color:var(--text-normal)}
-.treepad-plugin-view .treepad-tree .stage:not(.is-exporting) .node .label a.internal-link{color:var(--link-color);text-decoration-color:var(--link-color)}
+.treepad-plugin-view .treepad-tree .stage:not(.is-exporting) .node .label a.internal-link{color:var(--link-color);text-decoration-line:underline;text-decoration-color:var(--link-color)}
 .treepad-plugin-view .treepad-tree .stage:not(.is-exporting) .node .label a.tag{color:var(--tag-color);text-decoration:none}
 .treepad-plugin-file{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 10px;color:var(--text-muted);font-size:12px}
 .treepad-plugin-status{position:absolute;bottom:12px;left:50%;z-index:40;width:max-content;max-width:calc(100% - 16px);padding:8px 12px;border-radius:8px;transform:translateX(-50%);background:var(--background-secondary);color:var(--text-normal);font-size:12px;box-shadow:var(--shadow-s);pointer-events:none}

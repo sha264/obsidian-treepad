@@ -31,7 +31,8 @@ Use it for:
 - **Tree and Markdown, side by side.** Headings and list items become nodes. Edit the note with the keyboard
   or the tree with the mouse or touch; every change appears on the other side instantly.
 - **Controls right where you look.** Add a child or sibling, copy, cut, paste and mark as important with
-  buttons placed around the selected node, so your eyes stay on the node you are working on.
+  buttons placed around the selected node, so your eyes stay on the node you are working on. Turn on
+  **Multicolor importance marks** in the plugin settings to give a node one of seven colors.
 - **Markdown formatting in the nodes.** Bold, italics, strikethrough, code, links, wikilinks and tags are
   shown in the tree, and task checkboxes can be ticked there.
 - **Focus on a subtree, not on folding.** Selecting a node colors its whole subtree in the tree and in the
@@ -41,7 +42,8 @@ Use it for:
   drawn from the Markdown, and every edit in the tree is written back to the note as a small, exact edit
   that Obsidian's undo can reverse, so there is never a second copy to drift out of sync and everything
   else in the note is left untouched.
-- **Export.** Save the whole tree as a PDF or a PNG, next to the note.
+- **Export.** Save the whole tree as a PDF or a PNG, next to the note, with task checkboxes, mark colors and
+  link underlines; links to websites stay clickable in the PDF.
 - **Desktop and mobile.** The tree opens beside the note on desktop and tablets, and full screen with touch
   gestures on phones. It follows Obsidian's theme, accent color and language (English and Japanese).
 
@@ -94,7 +96,7 @@ not bundled into the plugin so that it stays small enough for Obsidian Sync; the
 before the download happens. Everything else works offline.
 
 It reads and writes only the notes in your vault and its own plugin folder (where it keeps the fonts and the
-"Align by depth" setting). It changes a note only when you edit the tree, and creates a file only when you
+"Align by depth" and "Multicolor importance marks" settings). It changes a note only when you edit the tree, and creates a file only when you
 confirm an export. Links in the tree open only when you select them. Copied subtrees are also kept in the app's local
 storage so you can paste them into another note.
 
@@ -148,7 +150,8 @@ reproduces at the top of `main.js`.
 - **Markdown とツリーの双方向リアルタイム同期**：見出しとリストの項目がノードになり、どちらで編集してもすぐに
   もう一方へ反映されます。
 - **操作はノードのすぐそばに**：子・兄弟の追加、コピー・切り取り・貼り付け、重要マークのボタンが、選んだノードの
-  周りに表示されます。最低限の視線移動で編集可能です。
+  周りに表示されます。最低限の視線移動で編集可能です。プラグインの設定で「重要マークの多色選択」をオンにすると、
+  7色から重要マークの色を選べます。
 - **ノードにも Markdown の装飾を表示**：太字・斜体・取り消し線・コード・リンク・ウィキリンク・タグがそのまま
   表示され、タスクのチェックもツリーで切り替えられます。
 - **折り畳みではなく、部分木にフォーカス**：ノードを選ぶと、その部分木全体がツリーとノートの両方で色付けされます。
@@ -156,7 +159,8 @@ reproduces at the top of `main.js`.
   構造を保ったまま貼り付けられます。
 - **Markdown が信頼できる唯一の情報源**：データを持つのはノートの Markdown だけです。ツリーは Markdown から描き、
   ツリーでの編集もすべて Markdown に書き戻されます。
-- **書き出し**：ツリーを PDF または PNG として、ノートと同じフォルダーに保存できます。
+- **書き出し**：ツリーを PDF または PNG として、ノートと同じフォルダーに保存できます。タスクのチェックボックス、
+  重要マークの色、リンクの下線も書き出し、PDF ではウェブサイトへのリンクをクリックして開けます。
 - **PC とスマホ**：PC とタブレットではノートの右に、スマホでは全画面で表示し、タッチ操作に対応します。テーマと
   アクセント色、表示言語（日本語・英語）は Obsidian に合わせます。
 

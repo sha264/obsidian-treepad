@@ -34,5 +34,8 @@ export function fitNodeInput(input, field, measure) {
   if (measure.textContent !== input.value) measure.textContent = input.value;
   field.style.width = Math.min(230, input.value ? measure.offsetWidth + 2 : 24) + 'px';
   input.style.height = 'auto';
+  // A temporary scrollbar would narrow the input and add lines to the measured height.
+  input.style.overflow = 'hidden';
   input.style.height = Math.min(160, Math.max(parseFloat(getComputedStyle(input).lineHeight), input.scrollHeight)) + 'px';
+  input.style.removeProperty('overflow');
 }

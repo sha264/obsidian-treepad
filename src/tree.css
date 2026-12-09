@@ -3,14 +3,14 @@
 :where(.treepad-tree) .zoomlabel{padding:8px;border:0;border-radius:var(--radius-small);background:var(--chrome);text-align:center;font-size:12px;font-weight:620;color:var(--text);font-variant-numeric:tabular-nums}
 :where(.treepad-tree) .zoomlabel:active{background:var(--hover)}
 :where(.treepad-tree) .tree-alignment{display:flex;align-items:center;gap:7px;padding:6px 4px;border-radius:var(--radius-small);color:var(--text);font-size:12px;font-weight:500;white-space:nowrap;cursor:pointer}
-:where(.treepad-tree) .tree-alignment-switch{
+.treepad-switch{
  appearance:none;flex:none;width:30px;height:18px;margin:0;border:0;border-radius:999px;cursor:inherit;
  background:radial-gradient(circle,var(--surface) 5.5px,transparent 6px) left center / 18px 18px no-repeat #828282;
  transition:background-color .12s,background-position .12s;
 }
-:where(.treepad-tree) .tree-alignment-switch:checked{background-color:var(--accent);background-position:right center}
-:where(.treepad-tree) .tree-alignment-switch:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-@media(forced-colors:active){:where(.treepad-tree) .tree-alignment-switch{appearance:auto}}
+.treepad-switch:checked{background-color:var(--accent);background-position:right center}
+.treepad-switch:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@media(forced-colors:active){.treepad-switch{appearance:auto}}
 :where(.treepad-tree) .previewbody{position:relative;flex:1;min-height:0;overflow:hidden;cursor:grab;touch-action:none;background:var(--surface)}
 :where(.treepad-tree) .previewbody.panning{cursor:grabbing}
 :where(.treepad-tree) .previewbody:active{user-select:none}
@@ -26,8 +26,23 @@
 :where(.treepad-tree) .node[data-type="virtual"].has-label.selected{background:var(--subtree-root)}
 :where(.treepad-tree) .node.selected-descendant{background:var(--subtree-descendants)}
 :where(.treepad-tree) .node.selected{background:var(--subtree-root);outline:0}
-:where(.treepad-tree) .node[data-important]{--node-background:var(--important);background:var(--node-background)}
-:where(.treepad-tree) .node[data-important]:is(.selected,.editing){background:var(--important-selected)}
+/* The mark colors (docs/SPEC.md#ツリーの編集), each with a deeper shade for a selected or edited node, as orange always
+   had. An export draws them on white, so it resets any theme's values. */
+:where(.treepad-tree),:where(.treepad-tree) .stage.is-exporting{
+ --mark-red:#ffb5ad;--mark-orange:var(--important);--mark-yellow:#fbe28c;
+ --mark-cyan:#ade0f0;--mark-blue:#bccbff;--mark-purple:#dbc3f5;--mark-pink:#f9c1dc;
+ --mark-red-selected:#f8938a;--mark-orange-selected:var(--important-selected);--mark-yellow-selected:#f3cd55;
+ --mark-cyan-selected:#80cbe3;--mark-blue-selected:#99aefc;--mark-purple-selected:#c7a3ef;--mark-pink-selected:#f29cc6;
+}
+:where(.treepad-tree) [data-mark=red]{--mark-bg:var(--mark-red);--mark-selected:var(--mark-red-selected)}
+:where(.treepad-tree) [data-mark=orange]{--mark-bg:var(--mark-orange);--mark-selected:var(--mark-orange-selected)}
+:where(.treepad-tree) [data-mark=yellow]{--mark-bg:var(--mark-yellow);--mark-selected:var(--mark-yellow-selected)}
+:where(.treepad-tree) [data-mark=cyan]{--mark-bg:var(--mark-cyan);--mark-selected:var(--mark-cyan-selected)}
+:where(.treepad-tree) [data-mark=blue]{--mark-bg:var(--mark-blue);--mark-selected:var(--mark-blue-selected)}
+:where(.treepad-tree) [data-mark=purple]{--mark-bg:var(--mark-purple);--mark-selected:var(--mark-purple-selected)}
+:where(.treepad-tree) [data-mark=pink]{--mark-bg:var(--mark-pink);--mark-selected:var(--mark-pink-selected)}
+:where(.treepad-tree) .node[data-mark]{--node-background:var(--mark-bg);background:var(--node-background)}
+:where(.treepad-tree) .node[data-mark]:is(.selected,.editing){background:var(--mark-selected)}
 :where(.treepad-tree) .node.drag-source{opacity:.35}
 :where(.treepad-tree) .node.drop-child{outline:2px solid var(--focus);outline-offset:2px}
 :where(.treepad-tree) .node.drop-before:before,:where(.treepad-tree) .node.drop-after:after{content:"";position:absolute;left:0;right:0;height:2px;background:var(--focus);border-radius:3px}
@@ -66,7 +81,7 @@
  content:"";position:absolute;inset:calc(-1px - var(--node-pad-block)) calc(-1px - var(--node-pad-inline));
  background:var(--subtree-root);border-radius:6px;pointer-events:none;
 }
-:where(.treepad-tree) .node[data-important] .node-edit-wrap[data-in-place]::before{background:var(--important-selected)}
+:where(.treepad-tree) .node[data-mark] .node-edit-wrap[data-in-place]::before{background:var(--mark-selected)}
 :where(.treepad-tree) .node-edit:focus,:where(.treepad-tree) .node-edit:focus-visible{border:0;outline:0;box-shadow:none}
 :where(.treepad-tree) .node.editing{z-index:30;background:var(--subtree-root)}
 :where(.treepad-tree) .node.editing.editing-in-place{background:transparent;transition:none}
@@ -93,7 +108,7 @@
 :where(.treepad-tree) .node-controls button{border:0;border-radius:var(--radius-small);background:transparent}
 :where(.treepad-tree) .node-controls button:hover,:where(.treepad-tree) .node-add:hover,:where(.treepad-tree) .node-add-sibling:hover,:where(.treepad-tree) .node-importance:hover{background:var(--hover)}
 :where(.treepad-tree) .node-controls button:disabled{opacity:.35;cursor:default;background:transparent}
-:where(.treepad-tree) .node-importance[aria-pressed=true]{background:var(--important);color:var(--ink)}
+:where(.treepad-tree) .node-importance[data-mark]{background:var(--mark-bg);color:var(--ink)}
 :where(.treepad-tree) .node-add svg,:where(.treepad-tree) .node-add-sibling svg,:where(.treepad-tree) .node-importance svg,:where(.treepad-tree) .node-controls button svg{display:block;width:18px;height:18px;pointer-events:none}
 :where(.treepad-tree) .control-mark{fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
 :where(.treepad-tree) .node > .node-add,:where(.treepad-tree) .node > .node-add-sibling,:where(.treepad-tree) .node > .node-importance{position:absolute;z-index:21;opacity:0;pointer-events:none;transition:opacity .12s}
@@ -108,7 +123,7 @@
 :where(.treepad-tree) .node > .node-importance::before{inset:0 -5px 0 100%}
 :where(.treepad-tree) .node > .node-add::before{inset:0 100% 0 -5px}
 :where(.treepad-tree) .node > .node-add-sibling::before{inset:-5px 0 100%}
-:where(.treepad-tree) .node:hover > :is(.node-add,.node-controls,.node-add-sibling,.node-importance),:where(.treepad-tree) .node[data-type=virtual]:focus-visible > .node-controls,:where(.treepad-tree) .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance):focus-within{opacity:1;pointer-events:auto}
+:where(.treepad-tree) .node > .node-importance[aria-expanded=true],:where(.treepad-tree) .node:hover > :is(.node-add,.node-controls,.node-add-sibling,.node-importance),:where(.treepad-tree) .node[data-type=virtual]:focus-visible > .node-controls,:where(.treepad-tree) .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance):focus-within{opacity:1;pointer-events:auto}
 :where(.treepad-tree) .node.editing > :is(.node-add,.node-controls,.node-add-sibling,.node-importance){display:none}
 :where(.treepad-tree) .stage.is-node-dragging .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance){opacity:0;pointer-events:none}
 :where(.treepad-tree) .previewbody[data-input=touch] .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance):not(:focus-within){visibility:hidden}
@@ -124,8 +139,34 @@
 :where(.treepad-tree) .touch-node-actions .node-controls{pointer-events:auto}
 :where(.treepad-tree) .touch-node-actions :is(.node-add,.node-add-sibling,.node-importance,.node-controls button){width:var(--touch-node-control-size);height:var(--touch-node-control-size);pointer-events:auto}
 :where(.treepad-tree) .previewbody[data-input=touch] .node .label a{-webkit-touch-callout:none}
+:where(.treepad-tree) .mark-palette{
+ --mark-swatch-size:28px;position:absolute;left:0;top:0;z-index:29;display:grid;
+ grid-template-columns:repeat(4,var(--mark-swatch-size));gap:6px;padding:8px;
+ background:var(--surface);border:1px solid var(--outline);border-radius:var(--radius-control);box-shadow:var(--shadow-popover);cursor:default;
+}
+:where(.treepad-tree) .mark-palette[hidden]{display:none}
+:where(.treepad-tree) .previewbody[data-input=touch] .mark-palette{--mark-swatch-size:var(--touch-node-control-size)}
+:where(.treepad-tree) .mark-swatch{
+ display:grid;place-items:center;width:var(--mark-swatch-size);height:var(--mark-swatch-size);padding:0;
+ border:1px solid var(--outline);border-radius:50%;background:var(--mark-bg);color:var(--ink);line-height:0;
+}
+:where(.treepad-tree) .mark-swatch svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;visibility:hidden;pointer-events:none}
+:where(.treepad-tree) .mark-swatch[aria-pressed=true] svg{visibility:visible}
+:where(.treepad-tree) .mark-clear{
+ /* A colorless swatch crossed out (⊘): white with a gray slash in every theme, so it reads the same on any palette. */
+ --mark-clear-fill:#fff;--mark-clear-slash:#6b6b6b;
+ width:var(--mark-swatch-size);height:var(--mark-swatch-size);padding:0;
+ border:1px solid var(--outline);border-radius:50%;
+ background:linear-gradient(to top right,transparent calc(50% - 1px),var(--mark-clear-slash) calc(50% - 1px) calc(50% + 1px),transparent calc(50% + 1px)) var(--mark-clear-fill);
+}
+:where(.treepad-tree) .mark-clear:disabled{opacity:.45;cursor:default}
+:where(.treepad-tree) :is(.mark-swatch,.mark-clear):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@media(hover:hover){
+ :where(.treepad-tree) .mark-swatch:hover{box-shadow:0 0 0 2px var(--outline)}
+ :where(.treepad-tree) .mark-clear:enabled:hover{box-shadow:0 0 0 2px var(--outline)}
+}
 :where(.treepad-tree) .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px;text-align:center;padding:24px;pointer-events:none}
 :where(.treepad-tree) .empty[hidden]{display:none}
-@media (prefers-reduced-motion:reduce){:where(.treepad-tree) .node,:where(.treepad-tree) .tree-alignment-switch{transition:none}}
+@media (prefers-reduced-motion:reduce){:where(.treepad-tree) .node,.treepad-switch{transition:none}}
 
 @media(prefers-reduced-motion:reduce){:where(.treepad-tree) .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance){transition:none}}

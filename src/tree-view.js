@@ -1,10 +1,10 @@
 import {createDraftNode, createTreeRoot, createTreeView, layoutTree, subtreeBounds} from './tree-layout.js';
-import {positionTreeElements, renderTreeLabel} from './tree-dom.js';
+import {openExternalLink, positionTreeElements, renderTreeLabel} from './tree-dom.js';
 import {measureTreeForExport} from './tree-export-layout.js';
 import {copySubtree, cutSubtreeToClipboard, getSubtreePaste, subtreeClipboardMessage} from './subtree-clipboard.js';
 import {appendControlIcon, clipboardControls, fitNodeInput, makeTaskCheckbox} from './tree-controls.js';
 import {attachDesktopTreeInput, attachTouchTreeInput, createTreeViewport} from './tree-viewport.js';
-import {EditError, parseDocument, findNode, addChild, addSibling, appendDocument, assertTreeEditable, clearDocument, cutSubtree, deleteNode, nextSiblingAfterRemoval, renameNode, taskMarker, toggleTask, toggleNodeImportance, pasteSubtree, pasteSubtreeAt, moveNode, nodeDropDestination} from './engine.js';
+import {EditError, parseDocument, findNode, addChild, addSibling, appendDocument, assertTreeEditable, clearDocument, cutSubtree, deleteNode, nextSiblingAfterRemoval, renameNode, taskMarker, toggleTask, toggleNodeImportance, setNodeMark, markColors, pasteSubtree, pasteSubtreeAt, moveNode, nodeDropDestination} from './engine.js';
 
 /**
  * @typedef {object} TreeEditor
@@ -18,11 +18,18 @@ import {EditError, parseDocument, findNode, addChild, addSibling, appendDocument
  * @property {() => void} clearTreeSelection
  * @property {(change: import('./engine.js').TreeEdit, next?: number | null, focus?: boolean) => import('./engine.js').ParsedDocument | null | Promise<import('./engine.js').ParsedDocument | null>} applyTreeChange
  */
+const markColorName = color => `mark${color[0].toUpperCase()}${color.slice(1)}`;
+let markPaletteCount = 0;
+/** @param {HTMLElement} element @param {string | undefined} color */
+function setMarkColor(element, color) {
+  if (color) element.dataset.mark = color;
+  else delete element.dataset.mark;
+}
 /** @param {HTMLElement} root @param {TreeEditor} editor */
 export function createTree(root, editor, {t, getLanguage, toast, compactTouchLayout,
   onEditingChange = (_active) => {}, onUpdate = () => {}, onFinishEditing = (_input) => true,
   onAlignment = (_align) => {}, allowTouch = true, preserveHeadingOnCut = false, keepElementIds = false,
-  obsidianSyntax = false, openLink = (link) => { window.open(link.href, '_blank', 'noopener,noreferrer'); }}) {
+  obsidianSyntax = false, multicolorMarks = false, openLink = (link) => { if (link.dataset.linkKind === 'external') openExternalLink(link.href); }}) {
   root.classList.add("treepad-tree");
   // Build the frame with DOM calls; Obsidian's plugin guidelines ask plugins to avoid innerHTML.
   const make = (tag, attributes = {}, children = []) => {
@@ -35,7 +42,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     make('div', {class: 'previewtools'}, [
       make('label', {class: 'tree-alignment'}, [
         make('span', {'data-i18n': 'alignTreeByDepth'}),
-        make('input', {class: 'tree-alignment-switch', id: 'treeAlignment', type: 'checkbox', role: 'switch'})
+        make('input', {class: 'treepad-switch tree-alignment-switch', id: 'treeAlignment', type: 'checkbox', role: 'switch'})
       ]),
       make('span', {class: 'hint node-stats', id: 'nodeCount'}),
       make('button', {class: 'zoomlabel', id: 'zoomLabel', type: 'button'}, ['100%'])
@@ -47,7 +54,16 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     make('div', {class: 'empty', id: 'empty', role: 'status', hidden: true}),
     make('div', {class: 'touch-node-actions', id: 'touchNodeActions', hidden: true},
       ['touchImportanceAction', 'touchChildAction', 'touchSiblingAction', 'touchClipboard']
-        .map(id => make('div', {class: 'touch-control-position', id})))
+        .map(id => make('div', {class: 'touch-control-position', id}))),
+    make('div', {class: 'mark-palette', id: 'markPalette', role: 'group', 'data-i18n-aria-label': 'markColors', hidden: true}, [
+      ...markColors.map(color => make('button', {class: 'mark-swatch', type: 'button', 'data-mark': color,
+        'aria-pressed': 'false', 'data-i18n-aria-label': markColorName(color), 'data-i18n-title': markColorName(color)}, [
+        make('svg', {viewBox: '0 0 16 16', 'aria-hidden': 'true'}, [])
+      ])),
+      // The last cell: a colorless swatch that removes the mark.
+      make('button', {class: 'mark-clear', type: 'button',
+        'data-i18n-aria-label': 'clearMarkColor', 'data-i18n-title': 'clearMarkColor'})
+    ])
   ]));
   const parts = new Map([...root.querySelectorAll('[id]')].map(element => [element.id, element]));
   if (!keepElementIds) for (const element of parts.values()) element.removeAttribute('id');
@@ -58,18 +74,41 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
   const {signal} = events;
   const treeAlignment = $('treeAlignment');
   const zoomLabel = $('zoomLabel');
-  const treeViewport = createTreeViewport(viewport, stage, zoomLabel, t);
+  const treeViewport = createTreeViewport(viewport, stage, zoomLabel, t, {onTransform() {
+    closeMarkPalette();
+    followTouchControls();
+  }});
   const touchNodeActions = $('touchNodeActions');
   const touchChildAction = $('touchChildAction'), touchSiblingAction = $('touchSiblingAction');
   const touchImportanceAction = $('touchImportanceAction');
   const touchClipboard = $('touchClipboard');
+  const markPalette = $('markPalette');
+  // Each tree has its own palette, so the buttons that open it can name it with aria-controls.
+  markPalette.id = `treepadMarkPalette${++markPaletteCount}`;
+  for (const svg of markPalette.querySelectorAll('svg')) {
+    const check = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    check.setAttribute('d', 'M3.5 8.5 6.5 11.5 12.5 4.5');
+    svg.append(check);
+  }
+  // The open palette: the node it colors, the button that opened it, and the parsed document it was opened on.
+  // `armed` is set by a press that starts on the palette, so the press that opened it cannot also choose.
+  /** @type {{target: any, opener: HTMLButtonElement, doc: any, armed: boolean} | null} */
+  let palette = null;
   const virtualRoot = createTreeRoot();
   let doc, treeView, treeBounds={width:500,height:300};
   let initialized=false, treeNeedsLayout=true, fitPending=false, activeNodeStart=null;
   let editing=false, drag=null, renderFrame=0, fitFrame=0;
   let touchNode=null, touchControls, touchChild, touchSibling, touchImportance, touchControlsOpen=false;
+  // Where the touch actions were last placed, to reject taps on buttons that something moved without them.
+  let touchPlacement=null, touchFollowQueued=false, touchGesture=false;
   let draftNode=null;
-  let cancelTreeEdit=null, resizeTreeEdit=null;
+  // `cancelTreeEdit` discards a node edit; `interruptTreeEdit` closes it for a change of the Markdown made elsewhere
+  // (another window or device) and returns how to open it again on the redrawn tree with what was typed.
+  let cancelTreeEdit=null, interruptTreeEdit=null, resizeTreeEdit=null, composingTreeEdit=false, updateAfterComposition=false;
+  // Set when a node edit is confirmed before the tree caught up with a change made elsewhere: it is confirmed on the
+  // node found again once the tree is redrawn.
+  let commitAfterRedraw=false;
+  const treeIsStale=()=>doc?.text!==(editor.readOnly?editor.sourceText:editor.text);
   const nodeEditTopInset=16;
   let pendingLinkTimer=0, suppressDragClick=false;
   let documentRevision=0;
@@ -82,7 +121,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     if(key)element.setAttribute(attribute,t(key));
    }
   }
-  function setTreeEditing(active){editing=active;onEditingChange(active)}
+  function setTreeEditing(active){if(active)closeMarkPalette();editing=active;onEditingChange(active)}
   function selectNode(n,{revealEditor=false,focusEditor=true}={}){
    if(!n||(n!==virtualRoot&&!doc.nodes.includes(n)))return;
    if(n===virtualRoot)editor.clearTreeSelection();
@@ -104,13 +143,15 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    if(n)selectNode(n);
    else if(editor.cursor===null){activeNodeStart=null;setSelected()}
   }
+  // The link reference definitions each label was drawn with: a label with references is drawn again when they change.
+  const labelDefinitions=new WeakMap();
   function renderInlineFragment(source){
    return renderTreeLabel(document,source,()=>{
     const label=document.createElement('span');
     label.dataset.i18n='image';
     localizeElement(label);
     return label;
-   },true,{obsidianSyntax});
+   },true,{obsidianSyntax,definitions:doc?.definitions});
   }
   async function copyNode(target) {
    try {
@@ -154,23 +195,93 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     applyText(change);
    } catch (error) { toastEditError(error); }
   }
-  function toggleImportance(target){
+  // Changes a node's mark (`color` undefined toggles the orange flag), keeping the touch actions on the node and,
+  // when asked, putting the focus back on its mark button.
+  function changeMark(target,color,focusButton=false){
    if(editing || drag?.active || editor.readOnly || !isCurrent(target))return;
    try{
     const showTouchActions=Boolean(touchNode);
     const restoreControls = applied => {
-     if(!applied || !showTouchActions)return;
-     const selected=doc.nodes.find(node=>node.start===activeNodeStart);
-     setTouchNode(treeView.bySource.get(selected)?.element,false);
+     if(!applied)return;
+     const element=treeView.bySource.get(doc.nodes.find(node=>node.start===activeNodeStart))?.element;
+     if(showTouchActions)setTouchNode(element);
+     if(focusButton)(touchImportance??element?.querySelector('.node-importance'))?.focus({preventScroll:true});
     };
-    const result=applyText(toggleNodeImportance(doc,target));
+    const change=color===undefined?toggleNodeImportance(doc,target):setNodeMark(doc,target,color);
+    if(!change){restoreControls(true);return}
+    const result=applyText(change);
     if(result instanceof Promise)void result.then(restoreControls);
     else restoreControls(result);
    }catch(error){toastEditError(error)}
   }
+  function openMarkPalette(target,opener){
+   if(palette?.opener===opener){closeMarkPalette(true);return}
+   closeMarkPalette();
+   if(editing || drag?.active || editor.readOnly || !isCurrent(target) || !target.raw.trim())return;
+   palette={target,opener,doc,armed:false};
+   opener.setAttribute('aria-expanded','true');
+   for(const swatch of markPalette.querySelectorAll('.mark-swatch'))swatch.setAttribute('aria-pressed',String(swatch.dataset.mark===target.mark));
+   // Only a node with a mark comment has one to remove; a retired color shows none but can still be removed.
+   markPalette.querySelector('.mark-clear').disabled=!target.importance;
+   markPalette.hidden=false;
+   placeMarkPalette();
+   (markPalette.querySelector('.mark-swatch[aria-pressed=true]')??markPalette.querySelector('.mark-swatch')).focus({preventScroll:true});
+  }
+  // Beside the button that opened it (left, or right when there is no room), kept inside the tree's view.
+  function placeMarkPalette(){
+   const bounds=viewport.getBoundingClientRect(), anchor=palette.opener.getBoundingClientRect();
+   const width=markPalette.offsetWidth, height=markPalette.offsetHeight, gap=6, margin=8;
+   let x=anchor.left-bounds.left-gap-width;
+   if(x<margin)x=anchor.right-bounds.left+gap;
+   const y=anchor.top-bounds.top+anchor.height/2-height/2;
+   const clamp=(value,size,room)=>Math.max(margin,Math.min(value,room-size-margin));
+   markPalette.style.transform=`translate(${clamp(x,width,bounds.width)}px,${clamp(y,height,bounds.height)}px)`;
+  }
+  function closeMarkPalette(returnFocus=false){
+   if(!palette)return;
+   const {opener}=palette;
+   palette=null;
+   markPalette.hidden=true;
+   opener.setAttribute('aria-expanded','false');
+   if(returnFocus&&opener.isConnected)opener.focus({preventScroll:true});
+  }
+  function chooseMark(color){
+   const chosen=palette;
+   if(!chosen)return;
+   closeMarkPalette();
+   // The node is colored only if the tree and Markdown are still the ones the palette was opened on.
+   if(chosen.doc!==doc||!isCurrent(chosen.target)||editor.text!==doc.text){toast(t('staleTreeEdit'));return}
+   changeMark(chosen.target,color,true);
+  }
+  markPalette.addEventListener('pointerdown',event=>{
+   event.stopPropagation();
+   if(palette)palette.armed=true;
+  });
+  markPalette.addEventListener('click',event=>{
+   event.stopPropagation();
+   const button=event.target.closest('button');
+   // A mouse or touch click counts only when its press began on the open palette; keyboard clicks have no detail.
+   if(!button||!palette||(event.detail>0&&!palette.armed))return;
+   chooseMark(button.classList.contains('mark-clear')?null:button.dataset.mark);
+  });
+  markPalette.addEventListener('keydown',event=>{
+   event.stopPropagation();
+   if(event.key==='Escape'){event.preventDefault();closeMarkPalette(true)}
+  });
+  markPalette.addEventListener('focusout',event=>{
+   const next=event.relatedTarget;
+   if(palette&&next instanceof Node&&!markPalette.contains(next)&&next!==palette.opener)closeMarkPalette();
+  });
+  document.addEventListener('pointerdown',event=>{
+   if(palette&&!markPalette.contains(event.target)&&!palette.opener.contains(event.target))closeMarkPalette();
+  },{capture:true,signal});
   function labelControl(element,key,attributes=['aria-label','title']){
    for(const name of attributes)element.setAttribute(`data-i18n-${name}`,key);
    localizeElement(element);
+  }
+  // A node's controls, including those moved to the touch actions while the node shows them.
+  function nodeControls(el,selector){
+   return [...el.querySelectorAll(selector),...(touchNode===el?touchNodeActions.querySelectorAll(selector):[])];
   }
   function updateNodeElement(el,n){
    elementNodes.set(el,n);
@@ -183,7 +294,8 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    // A class instead of :has(), which Obsidian's guidelines flag for selector invalidation cost.
    label?.classList.toggle('has-task',Boolean(marker));
    let checkbox=label?.querySelector('.node-task');
-   if(label&&(el.dataset.raw!==n.raw||Boolean(checkbox)!==Boolean(marker))){
+   const definitions=doc?.definitions?.source??'';
+   if(label&&(el.dataset.raw!==n.raw||Boolean(checkbox)!==Boolean(marker)||labelDefinitions.get(el)!==definitions)){
     const content=renderInlineFragment(marker?n.raw.slice(marker.length):n.raw);
     if(marker){
      if(!checkbox){
@@ -197,18 +309,37 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
      checkbox=null;
     }
     el.dataset.raw=n.raw;
+    labelDefinitions.set(el,definitions);
    }
    if(checkbox){
     checkbox.checked=/[xX]/.test(marker);
     checkbox.disabled=editor.readOnly;
    }
-   el.toggleAttribute('data-important',Boolean(n.importance));
-   const importance=el.querySelector('.node-importance');
+   el.toggleAttribute('data-important',Boolean(n.mark));
+   setMarkColor(el,n.mark);
+   const [importance]=nodeControls(el,'.node-importance');
    if(importance){
-    labelControl(importance,n.importance?'unmarkImportant':'markImportant',['title']);
-    importance.setAttribute('aria-pressed',String(Boolean(n.importance)));
+    setMarkColor(importance,n.mark);
+    // The flag toggles the orange mark; the palette icon opens the colors. Each has the name of what it does.
+    const icon=multicolorMarks?'palette':'importance';
+    if(importance.dataset.icon!==icon){
+     importance.querySelector('svg')?.remove();
+     appendControlIcon(importance,icon);
+     importance.dataset.icon=icon;
+    }
+    if(multicolorMarks){
+     labelControl(importance,'chooseMarkColor',['aria-label','title']);
+     importance.removeAttribute('aria-pressed');
+     importance.setAttribute('aria-controls',markPalette.id);
+     if(palette?.opener!==importance)importance.setAttribute('aria-expanded','false');
+    }else{
+     labelControl(importance,'importance',['aria-label']);
+     labelControl(importance,n.mark?'unmarkImportant':'markImportant',['title']);
+     importance.setAttribute('aria-pressed',String(Boolean(n.mark)));
+     for(const name of ['aria-controls','aria-expanded'])importance.removeAttribute(name);
+    }
    }
-   const copy=el.querySelector('.node-copy'),cut=el.querySelector('.node-cut'),paste=el.querySelector('.node-paste');
+   const [copy]=nodeControls(el,'.node-copy'),[cut]=nodeControls(el,'.node-cut'),[paste]=nodeControls(el,'.node-paste');
    if(n===virtualRoot){
     const empty = !editor.sourceText.trim();
     copy.disabled=empty;
@@ -217,7 +348,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     cut.disabled=editor.readOnly;
    }
    paste.disabled=editor.readOnly;
-   for(const control of el.querySelectorAll('.node-add,.node-add-sibling,.node-importance'))control.disabled=editor.readOnly;
+   for(const control of nodeControls(el,'.node-add,.node-add-sibling,.node-importance'))control.disabled=editor.readOnly;
   }
   function makeNodeTaskCheckbox(el){
    const checkbox=makeTaskCheckbox('node-task',()=>{
@@ -247,11 +378,13 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     if(n.type!=='draft'){
      const importance=document.createElement('button');
      importance.type='button';importance.className='node-importance';
-     labelControl(importance,'importance',['aria-label']);
-     appendControlIcon(importance,'importance');
      importance.addEventListener('pointerdown',event=>event.stopPropagation());
      importance.addEventListener('dblclick',event=>event.stopPropagation());
-     importance.addEventListener('click',event=>{event.stopPropagation();toggleImportance(current())});
+     importance.addEventListener('click',event=>{
+      event.stopPropagation();
+      if(multicolorMarks)openMarkPalette(current(),importance);
+      else changeMark(current());
+     });
      el.appendChild(importance);
     }
     labelControl(el,'nodeActions',['title']);
@@ -308,6 +441,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    $('empty').textContent=doc.editBlockCode?t(doc.editBlockCode):'';
    $('nodeCount').textContent=count?t(count===1?'oneNode':'nodeCount',{count}):'';
    setSelected();
+   if(palette&&!palette.opener.isConnected)closeMarkPalette();
    treeNeedsLayout=true;
    layoutVisibleTree();
   }
@@ -320,21 +454,58 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    treeBounds=layoutTree(root,nodes,{alignByDepth:treeAlignment.checked});
    positionTreeElements(stage,wires,nodes,treeBounds,'#9a9a9a');
    treeNeedsLayout=false;
-   treeViewport.render();positionTouchControls();
+   treeViewport.render();followTouchControls();
   }
   function update(prepared, preserveSelection=false){
    const text=editor.readOnly?editor.sourceText:editor.text;
+   let resume=null;
    if(doc?.text!==text){
-    if(cancelTreeEdit){cancelTreeEdit();toast(t('staleTreeEdit'))}
-    clearDrag();setTouchNode(null);doc=prepared?.text===text?prepared:parseDocument(text);
+    // A change during IME composition waits until the text is confirmed, so the composition is not cut off.
+    if(composingTreeEdit){updateAfterComposition=true;return}
+    resume=interruptTreeEdit?.()??null;
+    closeMarkPalette();clearDrag();setTouchNode(null);doc=prepared?.text===text?prepared:parseDocument(text);
    }
    if(!preserveSelection){
     const selected=editor.treeRemovalEnded||editor.cursor===null?null:findNode(doc,editor.cursor);
     activeNodeStart=selected?.start??null;
    }
    draw();
+   resume?.(doc);
    onUpdate();
    if(!initialized){initialized=true;queueFit()}
+  }
+  // A node of `from` found again in `to`: at the same place in the tree with the same title, or else the only node
+  // with that title, type and depth. null for the top of the tree (no node) stays null.
+  function relocateNode(from,node,to){
+   if(!node)return null;
+   const path=[];
+   for(let current=node;current;current=current.parent)path.unshift((current.parent?current.parent.children:from.roots).indexOf(current));
+   let list=to.roots, found=null;
+   for(const index of path){found=list[index];if(!found)break;list=found.children}
+   const same=candidate=>!!candidate&&candidate.type===node.type&&candidate.raw===node.raw&&candidate.depth===node.depth;
+   if(same(found))return found;
+   const matches=to.nodes.filter(same);
+   return matches.length===1?matches[0]:undefined;
+  }
+  // Watches IME composition in a node editor, and carries what was typed into the editor opened again after a change
+  // made elsewhere; when the node is gone, the typed text is shown so it is not lost.
+  function keepTyping(input,original,reopen){
+   input.addEventListener('compositionstart',()=>{composingTreeEdit=true});
+   input.addEventListener('compositionend',()=>{
+    composingTreeEdit=false;
+    if(updateAfterComposition){updateAfterComposition=false;queueMicrotask(()=>update())}
+   });
+   return close=>{
+    const value=input.value, selection=[input.selectionStart,input.selectionEnd], commit=commitAfterRedraw;
+    composingTreeEdit=commitAfterRedraw=false;
+    close();
+    return next=>{
+     if(!reopen(next,{value,selection,commit})){
+      if(value.trim()&&value!==original)toast(t('staleTreeEditKept',{text:value}));
+      else toast(t('staleTreeEdit'));
+     }
+    };
+   };
   }
   function queueUpdate(){cancelAnimationFrame(renderFrame);renderFrame=requestAnimationFrame(()=>update())}
   function refreshTree(prepared){cancelAnimationFrame(renderFrame);update(prepared)}
@@ -354,6 +525,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
   function makeNodeEditor(el,label,ariaLabel,value='',inPlace=false){
    const input=document.createElement('textarea');
    input.className='node-edit';
+   input.autocomplete='off';
    input.value=value;
    input.rows=1;
    labelControl(input,ariaLabel,['aria-label']);
@@ -416,7 +588,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    setTreeEditing(false);
    return onFinishEditing(input);
   }
-  function insertNode(n,asSibling){
+  function insertNode(n,asSibling,typed=null){
    if(editing||editor.readOnly||n&&!isCurrent(n))return;
    setTouchNode(null);
    try{assertTreeEditable(doc,n)}catch(error){toastEditError(error);return}
@@ -424,11 +596,13 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    draftNode=createDraftNode(parent,asSibling?n:null);
    setTreeEditing(true);draw();
    const el=treeView.bySource.get(draftNode).element;
-   const {input}=makeNodeEditor(el,el.querySelector('.label'),'newNode');
+   const {input}=makeNodeEditor(el,el.querySelector('.label'),'newNode',typed?.value??'');
+   const from=doc;
    let done=false;
    const finish=(commit,redraw=true)=>{
     if(done)return;
-    done=true;cancelTreeEdit=null;
+    if(commit&&treeIsStale()){commitAfterRedraw=true;update();return}
+    done=true;cancelTreeEdit=interruptTreeEdit=null;
     const raw=input.value.trim(), focusEditor=finishTreeEditing(input);
     draftNode=null;
     if(commit&&raw){
@@ -441,14 +615,24 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     }else if(redraw)draw();
    };
    cancelTreeEdit=()=>finish(false,false);
+   const interrupt=keepTyping(input,'',(next,kept)=>{
+    const target=relocateNode(from,n,next);
+    if(target===undefined)return false;
+    insertNode(target,asSibling,kept);
+    return true;
+   });
+   interruptTreeEdit=()=>interrupt(()=>finish(false,false));
    input.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'&&!e.isComposing){e.preventDefault();finish(true)}else if(e.key==='Escape'){e.preventDefault();finish(false)}});
    input.addEventListener('blur',()=>finish(true));
    focusNodeEditor(input);
+   if(typed)input.setSelectionRange(...typed.selection);
+   if(typed?.commit)finish(true);
   }
-  function beginEditing(n,el,focusOnTouch=false){if(editing||editor.readOnly||!isCurrent(n)||!n.canRename){if(!n.canRename)toast(t('unsupportedHeadingRename'));return}
+  function beginEditing(n,el,focusOnTouch=false,typed=null){if(editing||editor.readOnly||!isCurrent(n)||!n.canRename){if(!n.canRename)toast(t('unsupportedHeadingRename'));return}
    setTouchNode(null);setTreeEditing(true);selectNode(n);
    const label=el.querySelector('.label');
-   const {input,field}=makeNodeEditor(el,label,'nodeName',n.raw,focusOnTouch);
+   const {input,field}=makeNodeEditor(el,label,'nodeName',typed?.value??n.raw,focusOnTouch);
+   const from=doc;
    const focus=focusOnTouch ? treeViewport.focusNode(field,Number(field.style.getPropertyValue('--node-edit-text-scale'))) : null;
    if(focus){
     resizeTreeEdit=()=>{
@@ -457,27 +641,38 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     };
     resizeTreeEdit();
     input.addEventListener('input',()=>keepNodeEditorVisible(input));
-    input.setSelectionRange(input.value.length,input.value.length);
+    input.setSelectionRange(...typed?.selection??[input.value.length,input.value.length]);
     input.focus({preventScroll:true});
    }else{
     focusNodeEditor(input);
-    input.setSelectionRange(input.value.length,input.value.length);
+    input.setSelectionRange(...typed?.selection??[input.value.length,input.value.length]);
    }
    let done=false;
-   const finish=commit=>{if(done)return;done=true;cancelTreeEdit=resizeTreeEdit=null;
+   const finish=commit=>{if(done)return;
+    if(commit&&treeIsStale()){commitAfterRedraw=true;update();return}
+    done=true;cancelTreeEdit=interruptTreeEdit=resizeTreeEdit=null;
     const focusEditor=finishTreeEditing(input);
     const raw=input.value;field.remove();label.hidden=false;label.style.removeProperty('visibility');el.classList.remove('editing','editing-in-place');
     if(commit&&!raw.trim()){toast(t('emptyNodeName'));setSelected()}
     else if(commit&&raw!==n.raw){try{applyText(renameNode(doc,n,raw),undefined,focusEditor)}catch(e){toastEditError(e);setSelected()}}
     if(focus){
      focus.restore(()=>{
-      if(!editing && !touchNode && el.isConnected && viewport.dataset.input==='touch')setTouchNode(el,false);
+      if(!editing && !touchNode && el.isConnected && viewport.dataset.input==='touch')setTouchNode(el);
      });
     }
    };
    cancelTreeEdit=()=>finish(false);
+   const interrupt=keepTyping(input,n.raw,(next,kept)=>{
+    const target=relocateNode(from,n,next);
+    const element=target&&treeView?.bySource.get(target)?.element;
+    if(!element)return false;
+    beginEditing(target,element,focusOnTouch,kept);
+    return true;
+   });
+   interruptTreeEdit=()=>interrupt(()=>finish(false));
    input.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'&&!e.isComposing){e.preventDefault();finish(true)}else if(e.key==='Escape'){e.preventDefault();finish(false)}});
    input.addEventListener('blur',()=>finish(true));
+   if(typed?.commit)finish(true);
   }
   function keepNodeEditorVisible(input){
    resizeNodeEditor(input);
@@ -501,7 +696,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    if(viewport.clientWidth<50||viewport.clientHeight<50)return false;
    layoutVisibleTree();
    fitPending=false;
-   treeViewport.fit(treeBounds);positionTouchControls();
+   treeViewport.fit(treeBounds);followTouchControls();
    return true;
   }
   function queueFit(){
@@ -520,6 +715,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
   }
   function startDrag(e,n,el){
    if(e.button!==0||editor.readOnly||editing||drag||!isCurrent(n)||e.target.closest('button,input,textarea'))return false;
+   closeMarkPalette();
    treeViewport.stopAnimation();
    drag={node:n,el,id:e.pointerId,startX:e.clientX,startY:e.clientY,active:false,ghost:null};
    return true;
@@ -551,57 +747,66 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    }
   },{signal});
   window.addEventListener('pointercancel',e=>{if(drag?.id===e.pointerId)clearDrag()},{signal});
-  function positionTouchControls(reveal=false) {
+  function hideTouchControls() {
+   touchNodeActions.hidden = true;
+   touchPlacement = null;
+  }
+  // Camera, layout and viewport changes all land here, so visible actions move with their node before the
+  // browser paints the change. Gestures keep the actions hidden until they end.
+  function followTouchControls() {
+   if (touchFollowQueued || touchGesture || !touchNode || !touchControlsOpen) return;
+   touchFollowQueued = true;
+   queueMicrotask(() => {
+    touchFollowQueued = false;
+    if (!touchGesture) positionTouchControls();
+   });
+  }
+  function positionTouchControls() {
    if (!touchNode || !touchControlsOpen || editing) {
-    touchNodeActions.hidden = true;
+    hideTouchControls();
     return;
    }
    const bounds = viewport.getBoundingClientRect(), anchor = touchNode.getBoundingClientRect();
    if (anchor.bottom < bounds.top || anchor.top > bounds.bottom || anchor.right < bounds.left || anchor.left > bounds.right) {
-    touchNodeActions.hidden = true;
+    hideTouchControls();
     return;
    }
    touchNodeActions.hidden = false;
 
-   const edge = 4, gap = 6;
-   const minY = zoomLabel.getBoundingClientRect().bottom - bounds.top + edge;
-   const maxX = bounds.width - edge, maxY = bounds.height - edge;
+   const gap = 6;
    const left = anchor.left - bounds.left, top = anchor.top - bounds.top;
    const right = left + anchor.width, bottom = top + anchor.height;
    const centerX = left + anchor.width / 2, centerY = top + anchor.height / 2;
    const size = touchControls.firstElementChild.offsetWidth;
    const {offsetWidth: clipboardWidth, offsetHeight: clipboardHeight} = touchClipboard;
    const childY = centerY - size / 2;
-   const clipboard = {element:touchClipboard, x:centerX - clipboardWidth / 2,
-    y:Math.min(top,childY) - gap - clipboardHeight, width:clipboardWidth, height:clipboardHeight};
    const positions = [
-    {element:touchChildAction, x:right + gap, y:childY, width:size, height:size},
-    clipboard
+    {element:touchChildAction, x:right + gap, y:childY},
+    {element:touchClipboard, x:centerX - clipboardWidth / 2, y:Math.min(top,childY) - gap - clipboardHeight}
    ];
-   if (touchSibling) positions.push({element:touchSiblingAction, x:centerX - size / 2, y:bottom + gap, width:size, height:size});
-   if (touchImportance) positions.push({element:touchImportanceAction, x:left - gap - size, y:childY, width:size, height:size});
-
-   const shiftIntoView = (start, end, min, max) => end - start > max - min ? 0 :
-    start < min ? min - start : end > max ? max - end : 0;
-   const dx = reveal ? shiftIntoView(Math.min(...positions.map(p=>p.x)), Math.max(...positions.map(p=>p.x + p.width)), edge, maxX) : 0;
-   const dy = reveal ? shiftIntoView(Math.min(...positions.map(p=>p.y)), Math.max(...positions.map(p=>p.y + p.height)), minY, maxY) : 0;
-   const clamp = (value,min,max) => Math.max(min, Math.min(max,value));
-   if (touchNode === treeView.root.element) {
-    // After a gesture, the add button may be clamped to the viewport edge.
-    const addTop = clamp(childY + dy,minY,maxY - size);
-    const clipboardTop = Math.min(top + dy,addTop) - gap - clipboardHeight;
-    if (clipboardTop < minY) {setTouchNode(null);return}
-    clipboard.y = clipboardTop - dy;
+   if (touchSibling) positions.push({element:touchSiblingAction, x:centerX - size / 2, y:bottom + gap});
+   if (touchImportance) positions.push({element:touchImportanceAction, x:left - gap - size, y:childY});
+   for (const {element,x,y} of positions) {
+    element.style.transform = `translate(${x}px,${y}px)`;
    }
-   if (dx || dy) treeViewport.panBy(dx,dy);
-   for (const position of positions) {
-    const x = clamp(position.x + dx,edge,maxX - position.width);
-    const y = clamp(position.y + dy,minY,maxY - position.height);
-    position.element.style.transform = `translate(${x}px,${y}px)`;
-   }
+   // The buttons sit in the viewport, so only the node's offset within it can leave them behind.
+   touchPlacement = [left,top];
   }
-  function setTouchNode(element,reveal=true) {
+  function touchActionsInPlace(button) {
+   if (!touchNodeActions.contains(button)) return true;
+   if (!touchPlacement || !touchNode) return false;
+   const bounds = viewport.getBoundingClientRect(), anchor = touchNode.getBoundingClientRect();
+   const [x, y] = touchPlacement;
+   if (Math.abs(anchor.left - bounds.left - x) > 1 || Math.abs(anchor.top - bounds.top - y) > 1) {
+    // Something moved the tree without the buttons following it, so the finger may not be where the user aimed.
+    positionTouchControls();
+    return false;
+   }
+   return true;
+  }
+  function setTouchNode(element) {
    if (touchNode === element) return;
+   closeMarkPalette();
    if (touchNode) {
     touchNode.append(touchControls);
     if (touchChild) touchNode.append(touchChild);
@@ -610,7 +815,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    }
    touchNode = element;
    touchControlsOpen = Boolean(element);
-   touchNodeActions.hidden = true;
+   hideTouchControls();
    touchControls = touchChild = touchSibling = touchImportance = undefined;
    if (!element) return;
    touchControls = element.querySelector('.node-controls');
@@ -621,7 +826,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    if (touchSibling) touchSiblingAction.append(touchSibling);
    if (touchImportance) touchImportanceAction.append(touchImportance);
    touchClipboard.prepend(touchControls);
-   positionTouchControls(reveal);
+   positionTouchControls();
   }
   const cancelTouches = allowTouch ? attachTouchTreeInput(viewport, treeViewport, {
    signal,
@@ -644,7 +849,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
      if (touchNode !== element) setTouchNode(element);
      else {
       touchControlsOpen = !touchControlsOpen;
-      positionTouchControls(touchControlsOpen);
+      positionTouchControls();
      }
     } else setTouchNode(null);
    },
@@ -653,8 +858,16 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     if (!doc.nodes.includes(node)) return;
     beginEditing(node, element, true);
    },
-   onGestureStart() { touchNodeActions.hidden = true; },
-   onGestureEnd: positionTouchControls
+   onGestureStart() {
+    closeMarkPalette();
+    touchGesture = true;
+    hideTouchControls();
+   },
+   onGestureEnd() {
+    touchGesture = false;
+    positionTouchControls();
+   },
+   acceptButtonPress: touchActionsInPlace
   }) : () => {};
   attachDesktopTreeInput(viewport, treeViewport, {basicTouch: !allowTouch, signal});
   function switchToMouse(event) {
@@ -678,21 +891,24 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    layoutVisibleTree();
    const active=doc.nodes.find(node=>node.start===activeNodeStart);
    const selected=treeView.bySource.get(active);
-   treeViewport.fit(selected?subtreeBounds(selected):treeBounds,{animate:true,onFrame:positionTouchControls});
+   treeViewport.fit(selected?subtreeBounds(selected):treeBounds,{animate:true});
   });
   function updateTreeForViewport() {
    if(!compactTouchLayout.matches)return;
    const focus = document.activeElement;
    if (resizeTreeEdit) resizeTreeEdit();
    else if (root.contains(focus) && focus?.matches('.node-edit-wrap .node-edit')) keepNodeEditorVisible(focus);
-   else positionTouchControls();
+   else followTouchControls();
   }
   const observer=new ResizeObserver(()=>{
+      closeMarkPalette();
       layoutVisibleTree();
+      followTouchControls();
       if(fitPending&&viewport.clientWidth>=50&&viewport.clientHeight>=50)queueFit();
     });
     observer.observe(viewport);
     function cancelInteraction(){
+      closeMarkPalette();
       cancelTreeEdit?.();
       cancelTouches();
       clearDrag();
@@ -733,11 +949,20 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
       get document(){return doc},
       get editing(){return editing},
       update, queueUpdate, refreshTree, selectFromEditor, deleteSelectedTreeNode, renderInlineFragment, draw,
+      /** Selects a node of the current document and shows its lines in the editor (a heading link). */
+      reveal(node){selectNode(node,{revealEditor:true})},
       layoutVisibleTree, fit, queueFit, updateTreeForViewport, localize, measureExport, reset, cancelInteraction,
       setAlignment(align){treeAlignment.checked=align;treeNeedsLayout=true;layoutVisibleTree()},
+      /** Switches the left button between the orange flag and the palette. Only the controls change, never the Markdown. */
+      setMulticolorMarks(on){
+       if(multicolorMarks===Boolean(on))return;
+       multicolorMarks=Boolean(on);
+       closeMarkPalette();
+       if(doc)draw();
+      },
       setTitle(title){if(virtualRoot.raw!==title){virtualRoot.raw=title;if(doc)draw()}},
       clearTouch(){cancelTouches();setTouchNode(null)},
-      repositionTouch(){if(touchNode)requestAnimationFrame(()=>positionTouchControls())},
+      repositionTouch:followTouchControls,
       destroy(){reset();observer.disconnect();events.abort();cancelAnimationFrame(fitFrame);root.replaceChildren()}
     };
 }

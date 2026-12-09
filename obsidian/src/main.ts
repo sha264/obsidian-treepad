@@ -1,12 +1,13 @@
 import {Prec, RangeSet, StateEffect, StateField} from '@codemirror/state';
 import {Decoration, EditorView, GutterMarker, gutterLineClass, keymap} from '@codemirror/view';
 import {
-  addIcon, editorInfoField, ItemView, MarkdownView, Modal, normalizePath, Notice, Platform, Plugin, requestUrl, Setting, TFile,
+  addIcon, App, editorInfoField, ItemView, MarkdownView, Modal, normalizePath, Notice, Platform, Plugin, PluginSettingTab, requestUrl, Setting, TFile,
   type Editor, type WorkspaceLeaf
 } from 'obsidian';
 import {documentFilename} from '../../src/document-download.js';
 import {decodeMarkdown, prepareTreeEdit, type ParsedDocument, type TreeEdit} from '../../src/engine.js';
 import {createTree, type TreeEditor} from '../../src/tree-view.js';
+import {linkOfElement, obsidianLinkTarget} from '../../src/links.js';
 import {createTreePdf} from '../../src/pdf-export.js';
 import {createTreePng} from '../../src/png-export.js';
 import {language, t} from './messages';
@@ -152,7 +153,7 @@ class TreepadView extends ItemView {
       t, getLanguage: () => language, toast: (message: string) => this.showToast(message),
       compactTouchLayout: {get matches() { return phoneLayout(); }}, allowTouch: Platform.isMobile,
       preserveHeadingOnCut: true, onAlignment: (align: boolean) => this.plugin.setAlignment(align),
-      obsidianSyntax: true, openLink: (link: HTMLAnchorElement) => this.openLink(link),
+      obsidianSyntax: true, multicolorMarks: this.plugin.markPalette, openLink: (link: HTMLAnchorElement) => this.openLink(link),
       onFinishEditing: (input: HTMLElement) => {
         if (!phoneLayout()) return true;
         // Keep the software keyboard closed instead of moving focus to the hidden note.
@@ -255,12 +256,15 @@ class TreepadView extends ItemView {
 
   private openLink(link: HTMLAnchorElement) {
     const {workspace} = this.app;
-    const {wikiLink, tag} = link.dataset;
-    if (wikiLink !== undefined) {
-      // Open the linked note where the current note is shown, not in the tree's pane.
+    const {tag} = link.dataset;
+    const target = linkOfElement(link);
+    const linkText = obsidianLinkTarget(link);
+    if (linkText !== null) {
+      // Obsidian resolves the link as it does one clicked in its editor, and opens it where the current note is shown,
+      // not in the tree's pane.
       const note = this.plugin.markdownView(this.file)?.leaf;
       if (note) workspace.setActiveLeaf(note, {focus: false});
-      void workspace.openLinkText(wikiLink, this.file?.path ?? '', note ? false : 'tab');
+      void workspace.openLinkText(linkText, this.file?.path ?? '', note ? false : 'tab');
     } else if (tag) {
       // The public API has no way to open search with a query, so this uses the core Search plugin's
       // undocumented openGlobalSearch, as Obsidian does for tags in notes. If it is missing or Search is
@@ -269,7 +273,7 @@ class TreepadView extends ItemView {
         .internalPlugins?.getPluginById('global-search');
       if (search?.enabled !== false && typeof search?.instance?.openGlobalSearch === 'function') search.instance.openGlobalSearch(`tag:${tag}`);
       else this.showToast(t('tagSearchUnavailable'));
-    } else {
+    } else if (target) {
       window.open(link.href, '_blank', 'noopener,noreferrer');
     }
   }
@@ -314,6 +318,7 @@ class TreepadView extends ItemView {
   }
 
   setAlignment(align: boolean) { this.tree?.setAlignment(align); }
+  setMarkPalette(on: boolean) { this.tree?.setMulticolorMarks(on); }
 
   private selectEditor(editor: Editor, range: Range, focus: boolean, own: boolean) {
     const from = editor.offsetToPos(range.from), to = editor.offsetToPos(range.to);
@@ -508,11 +513,16 @@ export default class TreepadPlugin extends Plugin {
   private readonly fileActions = new Set<HTMLElement>();
   private readonly previewSections = new WeakMap<HTMLElement, PreviewSection>();
   alignByDepth = false;
+  /** Whether the left button of a node opens the color palette instead of toggling the orange mark. */
+  markPalette = false;
 
   async onload() {
     addIcon(ICON, ICON_SVG);
     const data: unknown = await this.loadData();
-    this.alignByDepth = typeof data === 'object' && data !== null && (data as {alignByDepth?: unknown}).alignByDepth === true;
+    const saved = typeof data === 'object' && data !== null ? data as {alignByDepth?: unknown, markPalette?: unknown} : {};
+    this.alignByDepth = saved.alignByDepth === true;
+    this.markPalette = saved.markPalette === true;
+    this.addSettingTab(new TreepadSettingTab(this.app, this));
     this.registerView(VIEW_TYPE, leaf => new TreepadView(leaf, this));
     this.registerMarkdownPostProcessor((element, context) => {
       const section = context.getSectionInfo(element);
@@ -588,7 +598,18 @@ export default class TreepadPlugin extends Plugin {
   setAlignment(align: boolean) {
     this.alignByDepth = align;
     for (const view of this.views()) view.setAlignment(align);
-    void this.saveData({alignByDepth: align}).catch(() => new Notice(t('editFailed')));
+    this.saveSettings();
+  }
+
+  setMarkPalette(on: boolean) {
+    this.markPalette = on;
+    for (const view of this.views()) view.setMarkPalette(on);
+    this.saveSettings();
+  }
+
+  private saveSettings() {
+    void this.saveData({alignByDepth: this.alignByDepth, markPalette: this.markPalette})
+      .catch(() => new Notice(t('editFailed')));
   }
 
   /** Where the PDF fonts are downloaded from; tests point it at a local server. */
@@ -691,5 +712,19 @@ export default class TreepadPlugin extends Plugin {
     else await leaf.setViewState({type: VIEW_TYPE, active: true});
     await workspace.revealLeaf(leaf);
     if (leaf.view instanceof TreepadView) await leaf.view.follow(file);
+  }
+}
+
+class TreepadSettingTab extends PluginSettingTab {
+  constructor(app: App, private readonly plugin: TreepadPlugin) {
+    super(app, plugin);
+  }
+
+  display() {
+    this.containerEl.empty();
+    new Setting(this.containerEl)
+      .setName(t('multicolorMarks'))
+      .setDesc(t('multicolorMarksDescription'))
+      .addToggle(toggle => toggle.setValue(this.plugin.markPalette).onChange(on => this.plugin.setMarkPalette(on)));
   }
 }

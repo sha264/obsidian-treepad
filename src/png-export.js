@@ -1,3 +1,5 @@
+import {taskShapes} from './tree-export-layout.js';
+
 const PIXELS_PER_LAYOUT_PIXEL = 2;
 const MAX_IMAGE_EDGE = 4096;
 
@@ -13,6 +15,26 @@ function drawLabel(context, line) {
 
   if (line.underline) context.fillRect(line.left, line.baseline + 2, width, 1);
   if (line.strike) context.fillRect(line.left, line.baseline - line.size * .3, width, 1);
+}
+
+function drawTask(context, task) {
+  const {square, fill, border, check} = taskShapes(task);
+  context.save();
+  context.translate(task.x, task.y);
+  const shape = new Path2D(square);
+  context.fillStyle = fill;
+  context.fill(shape);
+  context.strokeStyle = border;
+  context.lineWidth = 1;
+  context.stroke(shape);
+  if (check) {
+    context.strokeStyle = check.color;
+    context.lineWidth = check.width;
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.stroke(new Path2D(check.path));
+  }
+  context.restore();
 }
 
 /**
@@ -41,6 +63,7 @@ export async function createTreePng({wires, boxes}, {width, height}) {
     context.beginPath();
     context.roundRect(box.x, box.y, box.w, box.h, box.radius);
     context.fill();
+    if (box.task) drawTask(context, box.task);
     for (const line of box.lines) drawLabel(context, line);
   }
 

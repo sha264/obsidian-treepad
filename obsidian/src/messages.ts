@@ -20,6 +20,7 @@ const pluginMessages = {
   exportSave: ['保存', 'Save'],
   exportCancel: ['キャンセル', 'Cancel'],
   exported: ['{path} を保存しました', 'Saved {path}.'],
+  multicolorMarksDescription: ['ノードの左のボタンで、重要マークの色を7色から選びます。オフでも付けた色は表示します', 'The button left of a node chooses the mark from seven colors. Colors already set stay visible when this is off.'],
   tagSearchUnavailable: ['タグを検索できません。コアプラグインの「検索」を有効にしてください', 'Tag search is unavailable. Turn on the core Search plugin.'],
 } as const;
 

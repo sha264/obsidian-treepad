@@ -1,9 +1,10 @@
 import fontkit from '@pdf-lib/fontkit';
 import {
-  PageSizes, PDFDocument, TextRenderingMode, beginText, endText, popGraphicsState,
+  LineCapStyle, PageSizes, PDFDocument, PDFHexString, TextRenderingMode, beginText, endText, popGraphicsState,
   pushGraphicsState, rgb, setFillingColor, setFontAndSize, setLineWidth,
   setStrokingColor, setTextMatrix, setTextRenderingMode, showText
 } from 'pdf-lib';
+import {taskShapes} from './tree-export-layout.js';
 
 /** @type {CanvasRenderingContext2D | null} */
 let colorContext = null;
@@ -63,6 +64,21 @@ function groupText(segments, japanese, emoji) {
   return {runs, missing};
 }
 
+// The addresses a PDF link may open: the external links of the tree (links.js) and nothing else.
+const linkAddress = /^(?:https?:\/\/|mailto:)[\x21-\x7e]*$/i;
+
+// A link annotation over a line of an external link (PDF 1.7, 12.5.6.5 and 12.6.4.7), without a border. The URI is
+// written byte for byte, as the ASCII string the PDF format expects.
+function addLink(pdf, page, href, [left, bottom, right, top]) {
+  if (!linkAddress.test(href)) return;
+  const uri = PDFHexString.of(Array.from(href, char => char.charCodeAt(0).toString(16).padStart(2, '0')).join(''));
+  const annotation = pdf.context.obj({
+    Type: 'Annot', Subtype: 'Link', Rect: [left, bottom, right, top], Border: [0, 0, 0],
+    A: {Type: 'Action', S: 'URI', URI: uri}
+  });
+  page.node.addAnnot(pdf.context.register(annotation));
+}
+
 function roundedBox(width, height, radius) {
   const r = Math.min(radius, width / 2, height / 2);
   return `M ${r} 0 H ${width-r} Q ${width} 0 ${width} ${r}
@@ -97,6 +113,15 @@ export async function createTreePdf({wires, boxes}, {width, height}, {loadFont})
   }
   for (const box of boxes) {
     page.drawSvgPath(roundedBox(box.w, box.h, box.radius), {x: x(box.x), y: y(box.y), scale, color: pdfColor(box.color)});
+    if (box.task) {
+      const {square, fill, border, check} = taskShapes(box.task);
+      const at = {x: x(box.task.x), y: y(box.task.y), scale};
+      page.drawSvgPath(square, {...at, color: pdfColor(fill), borderColor: pdfColor(border), borderWidth: 1});
+      if (check) {
+        page.drawSvgPath(check.path, {...at, borderColor: pdfColor(check.color), borderWidth: check.width,
+          borderLineCap: LineCapStyle.Round});
+      }
+    }
   }
 
   const lines = boxes.flatMap(box => box.lines);
@@ -138,6 +163,7 @@ export async function createTreePdf({wires, boxes}, {width, height}, {loadFont})
         end: {x: x(line.right), y: y(offset)}, thickness: scale, color});
       if (line.underline) decorate(line.baseline + 2);
       if (line.strike) decorate(line.baseline - line.size * 0.3);
+      if (line.href) addLink(pdf, page, line.href, [x(line.left), y(line.top + line.height), x(line.right), y(line.top)]);
     }
   }
 

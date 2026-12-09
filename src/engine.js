@@ -32,6 +32,13 @@ const indentSize = (prefix, column = 0) => [...prefix].reduce(
 ) - column;
 const isText = value => typeof value === 'string' && value.length > 0 && !/[\r\n]/.test(value);
 const importanceComment = '<!-- treepad:important -->';
+/** The fixed mark colors in palette order. Orange keeps the original `treepad:important` comment. */
+export const markColors = Object.freeze(['red', 'orange', 'yellow', 'cyan', 'blue', 'purple', 'pink']);
+// Colors no longer offered. Their comments are still read as marks, so they stay out of the label, but they show no
+// color; choosing a color or removing the mark replaces them like any other mark.
+const retiredMarkColors = ['green'];
+const markComment = color => color === 'orange' ? importanceComment : `<!-- treepad:color=${color} -->`;
+const markByComment = new Map([...markColors, ...retiredMarkColors].map(color => [markComment(color), color]));
 const titleWithoutTrailingSpace = text => text.replace(/[ \t]+$/, '');
 const sourceTitle = node => node.sourceRaw ?? node.raw;
 const unsupportedMarkdown = translate('ja', 'unsupportedMarkdown');
@@ -40,13 +47,15 @@ export const staleTreeEdit = translate('ja', 'staleTreeEdit');
 /** @typedef {{start: number, end: number}} SourceRange */
 /** @typedef {{id: string, raw: string, sourceRaw?: string, start: number, end: number, depth: number,
  *  parent: MarkdownNode|null, children: MarkdownNode[], canRename: boolean, titleStart?: number, titleEnd?: number,
- *  importance?: SourceRange}} MarkdownNodeBase */
+ *  importance?: SourceRange, mark?: string, markRun?: string}} MarkdownNodeBase */
 /** @typedef {MarkdownNodeBase & {type: 'heading', level: number, indent: 0, ast: import('mdast').Heading}} HeadingNode */
 /** @typedef {MarkdownNodeBase & {type: 'item', marker: string, indent: number, indentText: string, gap: number,
  *  bodyIndent: number, blockPrefix: string, ast: import('mdast').ListItem}} ListNode */
 /** @typedef {HeadingNode|ListNode} MarkdownNode */
+/** @typedef {{source: string, urls: Map<string, string>}} LinkDefinitions The link reference definitions of a document
+ *  (`[id]: url`): their Markdown, given to each label's parsing, and their destinations by identifier. */
 /** @typedef {{text: string, roots: MarkdownNode[], nodes: MarkdownNode[], headings: HeadingNode[],
- *  listItemStarts: Set<number>, editBlock?: string, editBlockCode?: string}} ParsedDocument */
+ *  listItemStarts: Set<number>, definitions?: LinkDefinitions, editBlock?: string, editBlockCode?: string}} ParsedDocument */
 
 export function mixedLineEndings(text) {
   const hasCRLF = text.includes('\r\n');
@@ -155,14 +164,19 @@ function parseTree(text, blocked) {
   if (/^(---|\+\+\+)[ \t]*(?:\r?\n|$)/.test(text) && !['yaml', 'toml'].includes(ast.children[0]?.type)) return blocked;
   const blocks = [...ast.children];
   const itemOffsets = new Set();
-  const importanceOffsets = new Set();
+  const markOffsets = new Map();
+  const definitionBlocks = [];
   while (blocks.length) {
     const block = blocks.pop();
+    if (block.type === 'definition') {
+      definitionBlocks.push(block);
+      continue;
+    }
     if (block.type === 'listItem') itemOffsets.add(offsetOf(block));
     if (block.type === 'html') {
       const raw = text.slice(offsetOf(block), endOffsetOf(block));
       if (!/^<!--(?:(?!-->)[\s\S])*-->[ \t]*$/.test(raw)) return blocked;
-      if (raw === importanceComment) importanceOffsets.add(offsetOf(block));
+      if (markByComment.has(raw)) markOffsets.set(offsetOf(block), markByComment.get(raw));
       continue;
     }
     if (block.type === 'yaml' || block.type === 'toml') continue;
@@ -198,10 +212,14 @@ function parseTree(text, blocked) {
     };
     const titleOffset = n.titleStart ?? start;
     const titleLength = titleWithoutTrailingSpace(raw).length;
-    const commentStart = titleLength - importanceComment.length;
-    if (commentStart > 0 && importanceOffsets.has(titleOffset + commentStart)) {
+    const marks = trailingMarks(raw, titleLength, offset => markOffsets.get(titleOffset + offset));
+    if (marks.length) {
+      // The rightmost of the marks ending the title is its color, so concurrent edits settle on one color.
+      const commentStart = marks.at(-1).start;
       const markerStart = raw[commentStart - 1] === ' ' ? commentStart - 1 : commentStart;
       n.importance = {start: titleOffset + markerStart, end: titleOffset + titleLength};
+      if (markColors.includes(marks[0].color)) n.mark = marks[0].color;
+      n.markRun = raw.slice(markerStart, titleLength);
       n.sourceRaw = raw;
       n.raw = raw.slice(0, markerStart) + raw.slice(titleLength);
     }
@@ -223,6 +241,12 @@ function parseTree(text, blocked) {
       const offset = offsetOf(item);
       // Bare markers can be list items even when they have no displayable label.
       listItemStarts.add(lineStart(text, offset));
+      // Stacked markers such as `- - text` open a nested item on the parent's own line.
+      // Keep that line as one node whose title is the source after the first marker.
+      if (parent?.type === 'item' && lineStart(text, offset) === parent.start) {
+        addNestedLists(item, parent);
+        continue;
+      }
       const details = itemInfo(text, offset);
       if (!details) continue;
       while (indentStack.length && indentStack.at(-1).indent >= details.indent) indentStack.pop();
@@ -285,7 +309,42 @@ function parseTree(text, blocked) {
       text.slice(node.titleStart, node.titleEnd) !== sourceTitle(node))) return blocked;
     siblingEnds.set(node.parent, node.end);
   }
-  return {text, roots, nodes, headings, listItemStarts};
+  return {text, roots, nodes, headings, listItemStarts, definitions: linkDefinitions(text, definitionBlocks)};
+}
+
+/**
+ * The mark comments that end a title (`title` is its length without trailing space), rightmost first. Only exact
+ * comments of the known colors that the Markdown parser read as HTML count (`colorAt` gives the color parsed at
+ * an offset of the title), separated by spaces or tabs. Text must come before them: a title of marks alone keeps
+ * its first one as the label.
+ * @param {string} raw @param {number} title @param {(offset: number) => string | undefined} colorAt
+ */
+function trailingMarks(raw, title, colorAt) {
+  const marks = [];
+  for (let end = title; ;) {
+    const found = [...markByComment].find(([comment, color]) =>
+      raw.slice(end - comment.length, end) === comment && colorAt(end - comment.length) === color);
+    if (!found) break;
+    const start = end - found[0].length;
+    marks.push({start, color: found[1]});
+    end = titleWithoutTrailingSpace(raw.slice(0, start)).length;
+    if (!end) {
+      marks.pop();
+      break;
+    }
+  }
+  return marks;
+}
+
+/** Whether a title (without trailing space) ends with marks, read by the same parser and rules as a document's. */
+function endsWithMark(title) {
+  const colors = new Map();
+  const visit = node => {
+    if (node.type === 'html' && markByComment.has(node.value)) colors.set(offsetOf(node), markByComment.get(node.value));
+    for (const child of node.children ?? []) visit(child);
+  };
+  visit(parser.parse(title));
+  return trailingMarks(title, title.length, offset => colors.get(offset)).length > 0;
 }
 
 export function renameNode(doc, node, raw) {
@@ -293,18 +352,39 @@ export function renameNode(doc, node, raw) {
   if (!isText(raw) || !raw.trim()) reject('oneLineName');
   if (!node?.canRename || !Number.isInteger(node.titleStart)) reject('unsupportedHeadingRename');
   const title = titleWithoutTrailingSpace(raw);
-  const text = node.importance && !title.endsWith(importanceComment)
-    ? `${title} ${importanceComment}${raw.slice(title.length)}` : raw;
+  // Keep the marks as written; a name typed with a mark of its own keeps that one. Whether the name ends with a mark
+  // is decided as for any title, so text that only looks like one (escaped, in code) does not replace the color.
+  const text = node.markRun && !endsWithMark(title)
+    ? `${title}${node.markRun}${raw.slice(title.length)}` : raw;
   return treeEdit(doc, node.titleStart, {start: node.titleStart, end: node.titleEnd, text});
 }
 
+/** The flag without the palette: marks an uncolored node orange and removes any color from a colored one. A node
+ *  with only a retired color counts as uncolored. */
 export function toggleNodeImportance(doc, node) {
+  return setNodeMark(doc, node, node?.mark ? null : 'orange');
+}
+
+/**
+ * Sets the color of a node's mark, or removes it with null. The marks that end the title become the one mark of
+ * that color; nothing else in the title changes. null when the source already says exactly that.
+ * @param {ParsedDocument} doc @param {MarkdownNode} node @param {string | null} color
+ * @returns {TreeEdit | null}
+ */
+export function setNodeMark(doc, node, color) {
   assertTreeEditable(doc, node);
   if (!node?.raw.trim()) reject('selectImportantNode');
+  if (color !== null && !markColors.includes(color)) throw new TypeError(`Unknown mark color: ${color}`);
   const focusOffset = node.titleStart ?? node.start;
-  if (node.importance) return treeEdit(doc, focusOffset, {...node.importance, text: ''});
+  const comment = color && markComment(color);
+  if (node.importance) {
+    if (comment && node.markRun.trim() === comment) return null;
+    const space = doc.text[node.importance.start] === ' ' ? ' ' : '';
+    return treeEdit(doc, focusOffset, {...node.importance, text: comment ? space + comment : ''});
+  }
+  if (!comment) return null;
   const at = focusOffset + titleWithoutTrailingSpace(node.raw).length;
-  return treeEdit(doc, focusOffset, {start: at, end: at, text: ` ${importanceComment}`});
+  return treeEdit(doc, focusOffset, {start: at, end: at, text: ` ${comment}`});
 }
 
 export function taskMarker(node) {
@@ -758,8 +838,38 @@ export function findNode(doc, position) {
     ?? doc.nodes.filter(n => n.start <= position).at(-1) ?? null;
 }
 
-export function parseInline(raw) {
-  const tree = parser.parse(raw);
-  const node = tree.children[0];
-  return (node?.type === 'paragraph' || node?.type === 'heading') ? node.children : [{type:'text', value: raw}];
+/** The definitions found in a document, in order; the first of an identifier wins, as in CommonMark. */
+function linkDefinitions(text, blocks) {
+  const sorted = blocks.sort((a, b) => offsetOf(a) - offsetOf(b));
+  const urls = new Map();
+  for (const block of sorted) if (!urls.has(block.identifier)) urls.set(block.identifier, block.url);
+  return {source: sorted.map(block => text.slice(offsetOf(block), endOffsetOf(block))).join('\n'), urls};
 }
+
+/**
+ * The inline Markdown of a label. `definitions` (the document's link reference definitions) make its references
+ * (`[text][id]`, `[id]`) links, as they are in the document and in the editor.
+ */
+export function parseInline(raw, definitions = null) {
+  const parse = text => parser.parse(definitions?.source ? `${text}\n\n${definitions.source}` : text).children[0];
+  let node = parse(raw);
+  if (node?.type !== 'paragraph' && node?.type !== 'heading') {
+    // A label that reads as another block (`- x`, `> x`, `1. x` written in an item) is still inline text, as the
+    // editor shows it: parsed after one letter that starts a paragraph, which is then taken off again.
+    node = parse(`x${raw}`);
+    if (node?.type !== 'paragraph' || node.children[0]?.type !== 'text') return [{type:'text', value: raw}];
+    shiftPositions(node, -1);
+    const first = node.children[0];
+    first.value = first.value.slice(1);
+    first.position.start.offset = 0;
+    if (!first.value) node.children.shift();
+  }
+  return node.children;
+}
+
+function shiftPositions(node, by) {
+  if (node.position) node.position = {start: {...node.position.start, offset: node.position.start.offset + by},
+    end: {...node.position.end, offset: node.position.end.offset + by}};
+  for (const child of node.children ?? []) shiftPositions(child, by);
+}
+
