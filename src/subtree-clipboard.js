@@ -165,7 +165,10 @@ export const nodeControlIcons = {
   palette: 'M9 3.5a5.5 5.5 0 0 0 0 11c.85 0 1.25-.65.9-1.35l-.3-.6c-.4-.8.2-1.65 1.05-1.65h1.35a2.5 2.5 0 0 0 2.5-2.5C14.5 5.6 12.05 3.5 9 3.5Z M6.1 8.4h.01 M7.6 5.9h.01 M10.6 6h.01',
   copy: 'M7.25 6.25h4.5c.69 0 1.25.56 1.25 1.25v4.25c0 .69-.56 1.25-1.25 1.25h-4.5C6.56 13 6 12.44 6 11.75V7.5c0-.69.56-1.25 1.25-1.25ZM10.5 6.25v-1C10.5 4.56 9.94 4 9.25 4h-4C4.56 4 4 4.56 4 5.25v4C4 9.94 4.56 10.5 5.25 10.5H6',
   cut: cutIcon,
-  paste: pasteIcon
+  paste: pasteIcon,
+  // Arrows that swap a node with the sibling before or after it.
+  moveUp: 'M9 14V4.5M5 8.5l4-4 4 4',
+  moveDown: 'M9 4v9.5M5 9.5l4 4 4-4'
 };
 
 export function getCopiedSubtreeText() {

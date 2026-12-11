@@ -107,7 +107,7 @@
 :where(.treepad-tree) .node-add,:where(.treepad-tree) .node-add-sibling,:where(.treepad-tree) .node-importance{border:1px solid var(--outline);border-radius:50%;background:var(--surface)}
 :where(.treepad-tree) .node-controls button{border:0;border-radius:var(--radius-small);background:transparent}
 :where(.treepad-tree) .node-controls button:hover,:where(.treepad-tree) .node-add:hover,:where(.treepad-tree) .node-add-sibling:hover,:where(.treepad-tree) .node-importance:hover{background:var(--hover)}
-:where(.treepad-tree) .node-controls button:disabled{opacity:.35;cursor:default;background:transparent}
+:where(.treepad-tree) .node-controls button:is(:disabled,[aria-disabled=true]){opacity:.35;cursor:default;background:transparent}
 :where(.treepad-tree) .node-importance[data-mark]{background:var(--mark-bg);color:var(--ink)}
 :where(.treepad-tree) .node-add svg,:where(.treepad-tree) .node-add-sibling svg,:where(.treepad-tree) .node-importance svg,:where(.treepad-tree) .node-controls button svg{display:block;width:18px;height:18px;pointer-events:none}
 :where(.treepad-tree) .control-mark{fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
@@ -123,7 +123,7 @@
 :where(.treepad-tree) .node > .node-importance::before{inset:0 -5px 0 100%}
 :where(.treepad-tree) .node > .node-add::before{inset:0 100% 0 -5px}
 :where(.treepad-tree) .node > .node-add-sibling::before{inset:-5px 0 100%}
-:where(.treepad-tree) .node > .node-importance[aria-expanded=true],:where(.treepad-tree) .node:hover > :is(.node-add,.node-controls,.node-add-sibling,.node-importance),:where(.treepad-tree) .node[data-type=virtual]:focus-visible > .node-controls,:where(.treepad-tree) .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance):focus-within{opacity:1;pointer-events:auto}
+:where(.treepad-tree) .node > .node-importance[aria-expanded=true],:where(.treepad-tree) .node:hover > :is(.node-add,.node-controls,.node-add-sibling,.node-importance),:where(.treepad-tree) .node[data-type=virtual]:focus-visible > .node-controls,:where(.treepad-tree) .node > :is(.node-add,.node-add-sibling,.node-importance):focus-visible,:where(.treepad-tree) .node > .node-controls:has(:focus-visible){opacity:1;pointer-events:auto}
 :where(.treepad-tree) .node.editing > :is(.node-add,.node-controls,.node-add-sibling,.node-importance){display:none}
 :where(.treepad-tree) .stage.is-node-dragging .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance){opacity:0;pointer-events:none}
 :where(.treepad-tree) .previewbody[data-input=touch] .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance):not(:focus-within){visibility:hidden}
@@ -137,6 +137,9 @@
 :where(.treepad-tree) .touch-node-actions[hidden],:where(.treepad-tree) .touch-node-actions [hidden]{display:none}
 :where(.treepad-tree) .touch-control-position{position:absolute;top:0;left:0;width:max-content}
 :where(.treepad-tree) .touch-node-actions .node-controls{pointer-events:auto}
+/* Move up and down follow the clipboard buttons, set apart by a thin line because they edit the order instead. */
+:where(.treepad-tree) .node-controls .node-move-up{position:relative;margin-left:5px}
+:where(.treepad-tree) .node-controls .node-move-up::before{content:"";position:absolute;left:-3px;top:25%;bottom:25%;width:1px;background:var(--outline)}
 :where(.treepad-tree) .touch-node-actions :is(.node-add,.node-add-sibling,.node-importance,.node-controls button){width:var(--touch-node-control-size);height:var(--touch-node-control-size);pointer-events:auto}
 :where(.treepad-tree) .previewbody[data-input=touch] .node .label a{-webkit-touch-callout:none}
 :where(.treepad-tree) .mark-palette{

@@ -8,6 +8,11 @@ const pluginMessages = {
   openFileTree: ['このファイルをTreepadで開く', 'Open this file in Treepad'],
   openFailed: ['Treepadビューを開けませんでした', 'Could not open the Treepad view.'],
   backToNote: ['ノートに戻る', 'Back to note'],
+  undo: ['元に戻す', 'Undo'],
+  redo: ['やり直す', 'Redo'],
+  // The Web version's "Save PDF" wording (src/messages.js) is kept there; Obsidian says "Save as" everywhere.
+  savePdf: ['PDFとして保存', 'Save as PDF'],
+  savePng: ['PNGとして保存', 'Save as PNG'],
   openMarkdown: ['Markdownファイルを開いてください', 'Open a Markdown file.'],
   stylesMissing: ['Treepadのスタイルを読み込めていません。表示されない場合は、このビューを閉じて開き直すか、Obsidianを再起動してください', 'Treepad\'s styles have not loaded yet. If the tree does not appear, close and reopen this view or restart Obsidian.'],
   sourceModeRequired: ['元のMarkdownを編集モードで開いてから編集してください', 'Open the Markdown note in editing mode to edit the tree.'],

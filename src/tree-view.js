@@ -4,7 +4,7 @@ import {measureTreeForExport} from './tree-export-layout.js';
 import {copySubtree, cutSubtreeToClipboard, getSubtreePaste, subtreeClipboardMessage} from './subtree-clipboard.js';
 import {appendControlIcon, clipboardControls, fitNodeInput, makeTaskCheckbox} from './tree-controls.js';
 import {attachDesktopTreeInput, attachTouchTreeInput, createTreeViewport} from './tree-viewport.js';
-import {EditError, parseDocument, findNode, addChild, addSibling, appendDocument, assertTreeEditable, clearDocument, cutSubtree, deleteNode, nextSiblingAfterRemoval, renameNode, taskMarker, toggleTask, toggleNodeImportance, setNodeMark, markColors, pasteSubtree, pasteSubtreeAt, moveNode, nodeDropDestination} from './engine.js';
+import {EditError, parseDocument, findNode, addChild, addSibling, appendDocument, assertTreeEditable, clearDocument, cutSubtree, deleteNode, nextSiblingAfterRemoval, renameNode, taskMarker, toggleTask, toggleNodeImportance, setNodeMark, markColors, pasteSubtree, pasteSubtreeAt, moveNode, moveNodeUp, moveNodeDown, previousSwappableSibling, nextSwappableSibling, nodeDropDestination, treeEditKeepsText} from './engine.js';
 
 /**
  * @typedef {object} TreeEditor
@@ -113,6 +113,8 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
   let pendingLinkTimer=0, suppressDragClick=false;
   let documentRevision=0;
   const elementNodes=new WeakMap();
+  // The press on each move button: its click acts only on the node and document it was pressed on.
+  const movePresses=new WeakMap();
   const toastEditError = error => toast(error instanceof EditError ? t(error.code) : error.message);
   function localizeElement(element){
    if(element.dataset.i18n)element.textContent=t(element.dataset.i18n);
@@ -176,6 +178,69 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
   }
   function applyNodeRemoval(target,change){
    return applyText(change,nextSiblingAfterRemoval(doc,target));
+  }
+  // Swaps the node with the sibling before (up) or after it (down), for a mouse, a finger or the keyboard alike. The
+  // node keeps its place on screen and the tree pans around it; the selection, the touch actions and the keyboard focus
+  // follow it.
+  function moveSibling(target,down,button){
+   if(button?.getAttribute('aria-disabled')==='true'||editing||drag?.active||editor.readOnly||!isCurrent(target))return;
+   if(editor.text!==doc.text){toast(t('staleTreeEdit'));return}
+   try{
+    const change=(down?moveNodeDown:moveNodeUp)(doc,target);
+    const pressedDoc=doc;
+    const other=(down?nextSwappableSibling:previousSwappableSibling)(doc,target);
+    const showTouchActions=Boolean(touchNode);
+    // The node keeps its place on screen and the tree moves around it, so its buttons stay under the pointer or finger.
+    const before=treeView.bySource.get(target)?.element.getBoundingClientRect();
+    // Only a keyboard focus is kept on the moved node. A pointer press leaves the toolbar to the pointer's hover, which
+    // stays on the node as it keeps its place; a focus would hold the toolbar open over other nodes after the pointer
+    // left.
+    const hadFocus=Boolean(button?.matches(':focus-visible'));
+    // A redraw reuses node elements by their order. Just before the redraw of this change, swap the two subtrees'
+    // elements as the Markdown swaps, so each element, with the pointer's hover and the keyboard focus, stays with
+    // its own node. Only the other sibling's elements move: moving the node's own would drop the focus from its
+    // button. Nothing moves if the change fails or the tree was redrawn for another change in the meantime.
+    const reorder=()=>{
+     if(doc!==pressedDoc)return;
+     const subtree=node=>[node,...node.children.flatMap(subtree)];
+     const elements=node=>subtree(node).map(each=>treeView.bySource.get(each)?.element);
+     const own=elements(target), moving=elements(other);
+     if(![...own,...moving].every(element=>element?.parentNode===nodesLayer))return;
+     const fragment=document.createDocumentFragment();
+     fragment.append(...moving);
+     nodesLayer.insertBefore(fragment,down?own[0]:own.at(-1).nextSibling);
+    };
+    const follow=moved=>{
+     if(!moved)return;
+     const after=moved.getBoundingClientRect();
+     if(before&&(after.width||after.height))treeViewport.panBy(before.left-after.left,before.top-after.top);
+     if(showTouchActions)setTouchNode(moved);
+     // The focus is lost when the elements were built again (subtrees of different shapes): give it back to the same
+     // button. At the top or the end that button stays focused but unavailable, so repeated Enter stops there; the
+     // other direction runs only when it is chosen.
+     if(hadFocus&&!showTouchActions&&!moved.contains(document.activeElement)){
+      moved.querySelector(down?'.node-move-down':'.node-move-up')?.focus({preventScroll:true});
+     }
+    };
+    // Two siblings with the same Markdown: the swapped text is the text itself. Nothing is written (no edit, save,
+    // sync or undo step), but the move is shown as one. The elements are swapped and drawn again from the same text,
+    // so the pressed element, with the pointer's hover and the keyboard focus, becomes the node at the sibling's place;
+    // it takes the selection, as when chosen (the editor's selection moves with it, and a later redraw keeps it), and
+    // keeps its place on screen.
+    if(treeEditKeepsText(doc,change)){
+     reorder();
+     selectNode(other,{revealEditor:true,focusEditor:false});
+     draw();
+     follow(treeView.bySource.get(other)?.element);
+     return;
+    }
+    const keepControls=applied=>{
+     if(applied)follow(treeView.bySource.get(doc.nodes.find(node=>node.start===activeNodeStart))?.element);
+    };
+    const result=applyText(change,undefined,false,reorder);
+    if(result instanceof Promise)void result.then(keepControls);
+    else keepControls(result);
+   }catch(error){toastEditError(error)}
   }
   function deleteSelectedTreeNode(from,to){
    const target=doc.nodes.find(node=>node.start===from&&node.end===to);
@@ -348,6 +413,11 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     cut.disabled=editor.readOnly;
    }
    paste.disabled=editor.readOnly;
+   // aria-disabled instead of disabled: a button that becomes unavailable under the keyboard focus (at the top or
+   // the end) keeps it, so a repeated Enter stops there instead of reaching the node, whose Enter selects its lines.
+   const [moveUp]=nodeControls(el,'.node-move-up'),[moveDown]=nodeControls(el,'.node-move-down');
+   moveUp?.setAttribute('aria-disabled',String(editor.readOnly||!previousSwappableSibling(doc,n)));
+   moveDown?.setAttribute('aria-disabled',String(editor.readOnly||!nextSwappableSibling(doc,n)));
    for(const control of nodeControls(el,'.node-add,.node-add-sibling,.node-importance'))control.disabled=editor.readOnly;
   }
   function makeNodeTaskCheckbox(el){
@@ -389,7 +459,8 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     }
     labelControl(el,'nodeActions',['title']);
     el.addEventListener('click',e=>{if(allowTouch&&(e.pointerType==='touch'||(viewport.dataset.input==='touch'&&e.detail>0))){e.preventDefault();return}if(suppressDragClick){e.preventDefault();return}const link=e.target.closest('a');if(link){e.preventDefault();e.stopPropagation();clearTimeout(pendingLinkTimer);pendingLinkTimer=setTimeout(()=>openLink(link),260);return}if(editing||drag?.active||e.detail>1)return;selectNode(current(),{revealEditor:true})});
-    el.addEventListener('dblclick',e=>{if(viewport.dataset.input==='touch')return;e.preventDefault();e.stopPropagation();clearTimeout(pendingLinkTimer);beginEditing(current(),el)});
+    // A double click on a button (also one disabled by the first click, such as move up at the top) is not a rename.
+    el.addEventListener('dblclick',e=>{if(viewport.dataset.input==='touch'||e.target.closest('button'))return;e.preventDefault();e.stopPropagation();clearTimeout(pendingLinkTimer);beginEditing(current(),el)});
     el.addEventListener('keydown',e=>{if(e.target!==el||editing||e.isComposing)return;
       if(e.key==='F2'){e.preventDefault();beginEditing(current(),el)}
       else if(e.key==='Enter'){e.preventDefault();if(e.metaKey||e.ctrlKey)insertChild(current());else selectNode(current(),{revealEditor:true})}
@@ -425,6 +496,26 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     button.addEventListener('pointerdown',e=>e.stopPropagation());
     button.addEventListener('dblclick',e=>e.stopPropagation());
     button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();handler(current())});
+    controls.append(button);
+   }
+   // Reordering instead of the clipboard: a thin line sets the pair apart (tree.css). A direction that cannot move is
+   // shown disabled, never hidden, so the buttons keep their places.
+   if(!root)for(const [action,down] of [['moveUp',false],['moveDown',true]]){
+    const button=document.createElement('button');
+    button.type='button';button.className=down?'node-move-down':'node-move-up';labelControl(button,action);
+    appendControlIcon(button,action);
+    button.addEventListener('pointerdown',e=>{e.stopPropagation();movePresses.set(button,{doc,target:current()})});
+    button.addEventListener('pointercancel',()=>movePresses.delete(button));
+    button.addEventListener('dblclick',e=>e.stopPropagation());
+    button.addEventListener('click',e=>{
+     e.preventDefault();e.stopPropagation();
+     const press=e.detail?movePresses.get(button):undefined;
+     movePresses.delete(button);
+     // The redraw reuses node elements by their position, so after a change between the press and its click the same
+     // button can belong to another node. Such a click is refused instead of moving that node.
+     if(press&&(press.doc!==doc||press.target!==current())){toast(t('staleTreeEdit'));return}
+     moveSibling(current(),down,button);
+    });
     controls.append(button);
    }
    updateNodeElement(el,n);return el;
@@ -509,10 +600,15 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
   }
   function queueUpdate(){cancelAnimationFrame(renderFrame);renderFrame=requestAnimationFrame(()=>update())}
   function refreshTree(prepared){cancelAnimationFrame(renderFrame);update(prepared)}
-  function applyText(change,nextSiblingStart,focusEditor=true){
+  // `beforeRedraw` runs only when the change was applied, just before the tree is drawn for it.
+  function applyText(change,nextSiblingStart,focusEditor=true,beforeRedraw=()=>{}){
    const revision=documentRevision;
    const accept=prepared=>{
     if(!prepared||revision!==documentRevision)return false;
+    // An edit applied asynchronously (Obsidian) can be overtaken by another change to the Markdown: then the tree is
+    // drawn from that text, and this edit's element order, selection and focus are not applied to it.
+    if(prepared.text!==(editor.readOnly?editor.sourceText:editor.text)){refreshTree();return false}
+    beforeRedraw();
     refreshTree(prepared);
     if(editor.treeRemovalActive)return true;
     const target=doc.nodes.find(n=>n.titleStart===change.focusOffset)??findNode(doc,change.focusOffset);

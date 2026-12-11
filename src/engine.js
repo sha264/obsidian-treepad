@@ -88,6 +88,28 @@ function validOffset(text, offset) {
 
 /** @param {string} current @param {TreeEdit} change */
 export function prepareTreeEdit(current, change) {
+  const text = editedText(current, change);
+  if (text === current) return null;
+  if (!validOffset(text, change.focusOffset)) reject('unsupportedMarkdown');
+  const updated = parseDocument(text);
+  assertTreeEditable(updated);
+  change.verifyMove?.(updated);
+  return {edits: change.edits, text, document: updated};
+}
+
+/**
+ * Whether the change, made on the current text, leaves it exactly as it is: two siblings whose Markdown is the same,
+ * swapped. A move then has nothing to write; it is still checked as an edit would be.
+ * @param {ParsedDocument} current @param {TreeEdit} change
+ */
+export function treeEditKeepsText(current, change) {
+  if (editedText(current.text, change) !== current.text) return false;
+  change.verifyMove?.(current);
+  return true;
+}
+
+/** @param {string} current @param {TreeEdit} change */
+function editedText(current, change) {
   if (current !== change.before) reject('staleTreeEdit');
   const parts = [];
   let cursor = 0;
@@ -100,13 +122,7 @@ export function prepareTreeEdit(current, change) {
     previousStart = start;
   }
   parts.push(current.slice(cursor));
-  const text = parts.join('');
-  if (text === current) return null;
-  if (!validOffset(text, change.focusOffset)) reject('unsupportedMarkdown');
-  const updated = parseDocument(text);
-  assertTreeEditable(updated);
-  change.verifyMove?.(updated);
-  return {edits: change.edits, text, document: updated};
+  return parts.join('');
 }
 
 function itemInfo(text, offset) {
@@ -731,6 +747,152 @@ export function moveNode(doc, source, target, mode) {
     }
   };
   return change;
+}
+
+// Each node's place among its siblings, found once per parsed document: the tree asks for every node it draws, and
+// looking each one up in its siblings would take time growing with the square of a long flat list.
+const siblingIndexes = new WeakMap();
+function siblingIndex(doc, node) {
+  let indexes = siblingIndexes.get(doc);
+  if (!indexes) {
+    indexes = new Map();
+    doc.roots.forEach((each, index) => indexes.set(each, index));
+    for (const parent of doc.nodes) parent.children.forEach((each, index) => indexes.set(each, index));
+    siblingIndexes.set(doc, indexes);
+  }
+  return indexes.get(node) ?? -1;
+}
+
+/**
+ * The sibling a node can trade places with: the one just before (-1) or after (1) it, of the same kind and, for a
+ * heading, the same level. The tree asks this for every node it draws; the moves themselves check the node is current.
+ */
+function swappableSibling(doc, node, step) {
+  if (!node) return null;
+  const siblings = node.parent?.children ?? doc.roots;
+  const index = siblingIndex(doc, node);
+  const other = index < 0 ? null : siblings[index + step];
+  if (!other || other.type !== node.type) return null;
+  return node.type !== 'heading' || other.level === node.level ? other : null;
+}
+export const previousSwappableSibling = (doc, node) => swappableSibling(doc, node, -1);
+export const nextSwappableSibling = (doc, node) => swappableSibling(doc, node, 1);
+
+/** Swap a node with the sibling before it, each with its whole subtree. */
+export function moveNodeUp(doc, node) {
+  assertTreeEditable(doc, node);
+  const previous = previousSwappableSibling(doc, node);
+  if (!previous) reject('cannotMoveUp');
+  return swapSiblings(doc, previous, node, node);
+}
+
+/** Swap a node with the sibling after it, each with its whole subtree. */
+export function moveNodeDown(doc, node) {
+  assertTreeEditable(doc, node);
+  const next = nextSwappableSibling(doc, node);
+  if (!next) reject('cannotMoveDown');
+  return swapSiblings(doc, node, next, node);
+}
+
+/**
+ * Swap two adjacent siblings (`upper` directly before `lower`). The blank lines and any other text between and after
+ * the two keep their places, so only the order of the siblings changes; if the result would read as a different
+ * tree, the change is refused. The focus lands on `moved` at its new place.
+ *
+ * Moving the raw text can change how Markdown reads it, typically after a paste from elsewhere: siblings indented
+ * differently (a pasted item uses the usual indent, the others four spaces), where the more indented one, moved below
+ * the other, becomes its child; or an ordered item numbered other than 1 (0 included), which cannot start a list right
+ * after a line of text and joins that text instead. Only when the plain swap would read differently, each subtree takes
+ * the indent of the place it moves to, and such an item gets a blank line before it. The result is checked the same
+ * way. An adjusted swap keeps its indents and blank lines when moved back, so the round trip may not give back the
+ * original text; undo does.
+ */
+function swapSiblings(doc, upper, lower, moved) {
+  const text = doc.text;
+  const eol = eolOf(text);
+  // A subtree's own text, without the blank lines (in a quote, the empty quote lines) that only
+  // separate it from what follows.
+  const trailing = lower.blockPrefix?.includes('>') ? /(?:\r?\n(?:[ \t]{0,3}>)*[ \t]*)*$/ : /(?:\r?\n[ \t]*)*$/;
+  const split = node => {
+    const slice = text.slice(node.start, node.end);
+    const body = slice.replace(trailing, '');
+    return [body, slice.slice(body.length)];
+  };
+  const [upperText, upperTail] = split(upper);
+  const [lowerText, lowerTail] = split(lower);
+  const between = text.slice(upper.end, lower.start);
+
+  // The tree that should be read back: the same nodes, with these two siblings in each other's place.
+  const siblings = lower.parent?.children ?? doc.roots;
+  const reordered = siblings.toSpliced(siblings.indexOf(upper), 2, lower, upper);
+  const shape = list => (list === siblings ? reordered : list).map(child =>
+    [child.type, child.level ?? 0, child.raw, child.mark ?? '', shape(child.children)]);
+  const expected = JSON.stringify(shape(doc.roots));
+  const ownText = (updated, start) => {
+    const found = updated.nodes.find(candidate => candidate.start === start);
+    return found && updated.text.slice(found.start, found.end).replace(trailing, '');
+  };
+
+  const swap = adjust => {
+    const lowerBody = adjust ? reindent(lowerText, lower, upper.indent) : lowerText;
+    const upperBody = adjust ? reindent(upperText, upper, lower.indent) : upperText;
+    if (lowerBody === null || upperBody === null) return null;
+    const blank = (lower.blockPrefix ?? '').trimEnd() + eol;
+    const lead = adjust && lateNumber(lower) && upper.start > 0 &&
+      !/(?:^|\n)(?:[ \t]*>)*[ \t]*\r?\n$/.test(text.slice(0, upper.start)) ? blank : '';
+    let middle = upperTail + between;
+    if (adjust && lateNumber(upper) && (middle.match(/\n/g) ?? []).length < 2) middle = middle.replace(/^\r?\n/, match => match + blank);
+    const lowerStart = upper.start + lead.length;
+    // Where the upper subtree's text starts once the lower one is in front of it.
+    const upperStart = lowerStart + lowerBody.length + middle.length;
+    const change = treeEdit(doc, moved === lower ? lowerStart : upperStart,
+      {start: upper.start, end: lower.end, text: lead + lowerBody + middle + upperBody + lowerTail});
+    change.verifyMove = updated => {
+      if (JSON.stringify(shape(updated.roots)) !== expected ||
+        ownText(updated, lowerStart) !== lowerBody || ownText(updated, upperStart) !== upperBody) {
+        reject('moveStructureChanged');
+      }
+    };
+    return change;
+  };
+  const plain = swap(false);
+  // The plain swap is checked again here only where an adjustment can help; otherwise the edit checks it once.
+  if (upper.type !== 'item' || (upper.indent === lower.indent && !lateNumber(upper) && !lateNumber(lower))) return plain;
+  const readsBack = change => {
+    try {
+      const updated = parseDocument(change.edits.reduceRight((result, {start, end, text: piece}) =>
+        result.slice(0, start) + piece + result.slice(end), text));
+      change.verifyMove(updated);
+      return true;
+    } catch { return false; }
+  };
+  if (readsBack(plain)) return plain;
+  const adjusted = swap(true);
+  return adjusted && readsBack(adjusted) ? adjusted : plain;
+}
+
+/** An ordered list item numbered other than 1 (0 included): it cannot start a list right after a line of text. */
+const lateNumber = node => /^\d{1,9}[.)]$/.test(node.marker ?? '') && Number.parseInt(node.marker, 10) !== 1;
+
+/**
+ * A subtree's text with every line moved from the item's indent to another, after the quote markers; null where a
+ * line does not start with them and spaces (a lazy continuation, a tab), which this does not change.
+ */
+function reindent(body, node, indent) {
+  const delta = indent - node.indent;
+  if (!delta) return body;
+  const prefix = node.blockPrefix ?? '';
+  const parts = body.split(/(\r?\n)/);
+  for (let index = 0; index < parts.length; index += 2) {
+    const line = parts[index];
+    if (!line.trim()) continue;
+    if (!line.startsWith(prefix)) return null;
+    const rest = line.slice(prefix.length);
+    const spaces = /^ */.exec(rest)[0].length;
+    if (rest[spaces] === '\t' || spaces + delta < 0) return null;
+    parts[index] = prefix + ' '.repeat(spaces + delta) + rest.slice(spaces);
+  }
+  return parts.join('');
 }
 
 function sameTreeShape(source, result) {

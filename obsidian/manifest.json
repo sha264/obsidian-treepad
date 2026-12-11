@@ -1,7 +1,7 @@
 {
   "id": "treepad",
   "name": "Treepad",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "minAppVersion": "1.13.7",
   "description": "Edit the active Markdown note as a synchronized tree.",
   "author": "meruno",

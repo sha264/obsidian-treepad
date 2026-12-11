@@ -1,7 +1,8 @@
-import {Prec, RangeSet, StateEffect, StateField} from '@codemirror/state';
+import {isolateHistory, redo, undo} from '@codemirror/commands';
+import {Prec, RangeSet, StateEffect, StateField, type EditorState, type Transaction} from '@codemirror/state';
 import {Decoration, EditorView, GutterMarker, gutterLineClass, keymap} from '@codemirror/view';
 import {
-  addIcon, App, editorInfoField, ItemView, MarkdownView, Modal, normalizePath, Notice, Platform, Plugin, PluginSettingTab, requestUrl, Setting, TFile,
+  addIcon, App, editorInfoField, ItemView, MarkdownView, Menu, Modal, normalizePath, Notice, Platform, Plugin, PluginSettingTab, requestUrl, Setting, TFile,
   type Editor, type WorkspaceLeaf
 } from 'obsidian';
 import {documentFilename} from '../../src/document-download.js';
@@ -26,6 +27,22 @@ type OwnedRange = Range & {editor: Editor};
 type PreviewSection = {start: number; end: number; path: string};
 // Phones show the tree as a full-screen tab and switch to the note instead of splitting the screen.
 const phoneLayout = () => Platform.isPhone;
+
+// Obsidian's documented way to reach the CodeMirror view; the API does not type it.
+// https://docs.obsidian.md/Plugins/Editor/Communicating+with+editor+extensions
+const editorView = (editor: Editor | null): EditorView | undefined => {
+  const value: object | null = editor;
+  return value && 'cm' in value ? (value as {cm: EditorView}).cm : undefined;
+};
+
+// The tree's Undo and Redo run the note editor's own history (@codemirror/commands, the instance Obsidian provides to
+// plugins), so they share their steps with the note's Undo and Redo instead of keeping a second history (#174).
+type HistorySide = 'undo' | 'redo';
+const historyCommands = {undo, redo} as const;
+const historyIcons = {undo: 'undo-2', redo: 'redo-2'} as const;
+/** Whether the note's history has a step to undo or redo, without applying it. */
+const canRunHistory = (side: HistorySide, state: EditorState) =>
+  historyCommands[side]({state, dispatch: (_: Transaction) => {}});
 
 // Like the Web version's compact layout, switching to the note marks the node's first line instead of keeping the range selected.
 const markTreeLine = StateEffect.define<number>();
@@ -53,6 +70,9 @@ const treeLineExtension = [
 ];
 
 type ExportFormat = 'pdf' | 'png';
+// The exports in the tree's ⋯ menu, in order.
+const exportIcons = [['pdf', 'file-text'], ['png', 'image']] as const;
+const exportLabel = (format: ExportFormat) => format === 'pdf' ? 'savePdf' : 'savePng';
 
 // SHA-256 of each PDF font, set at build time, so downloaded fonts are checked before use.
 declare const TREEPAD_PDF_FONTS: Readonly<Record<string, string>>;
@@ -77,7 +97,7 @@ class ExportConfirmModal extends Modal {
       this.close();
       this.onConfirm();
     };
-    this.titleEl.setText(t(this.format === 'pdf' ? 'savePdf' : 'savePng'));
+    this.titleEl.setText(t(exportLabel(this.format)));
     this.contentEl.createEl('p', {text: t('exportConfirm', {path: this.path})});
     if (this.downloadsFonts) this.contentEl.createEl('p', {text: t('pdfFontDownloadNote'), cls: 'treepad-plugin-export-note'});
     new Setting(this.contentEl)
@@ -116,6 +136,7 @@ class TreepadView extends ItemView {
   private previewRange: Range | null = null;
   private previewFrame = 0;
   private stopWaitingForStyles: (() => void) | null = null;
+  private historyActions: Record<HistorySide, HTMLElement> | null = null;
 
   constructor(leaf: WorkspaceLeaf, private readonly plugin: TreepadPlugin) {
     super(leaf);
@@ -182,12 +203,31 @@ class TreepadView extends ItemView {
     }
     this.tree.setAlignment(this.plugin.alignByDepth);
     this.tree.update();
-    for (const format of ['pdf', 'png'] as const) {
-      this.addAction(format === 'pdf' ? 'file-text' : 'image',
-        t(format === 'pdf' ? 'savePdf' : 'savePng'), () => void this.exportTree(format));
-    }
+    // Every device has the same header: Undo, Redo and Obsidian's ⋯, with Back to note first on phones. The exports
+    // are in the ⋯ menu (onPaneMenu). Obsidian places each new action before the earlier ones, so they are added from
+    // right to left.
+    const action = (side: HistorySide) => {
+      const element = this.addAction(historyIcons[side], t(side), () => void this.runHistory(side));
+      element.addClass('treepad-plugin-history');
+      element.dataset.treepadHistory = side;
+      return element;
+    };
+    const redoElement = action('redo');
+    this.historyActions = {undo: action('undo'), redo: redoElement};
     if (phoneLayout()) this.addAction('pencil', t('backToNote'), () => void this.plugin.showNote(this.requestedFile));
+    // Opening and closing a node editor changes whether the history can run.
+    for (const type of ['focusin', 'focusout'] as const) {
+      this.registerDomEvent(treeHost, type, () => window.requestAnimationFrame(() => this.syncHistoryActions()));
+    }
     await this.follow(this.plugin.currentFile());
+  }
+
+  onPaneMenu(menu: Menu, source: string) {
+    super.onPaneMenu(menu, source);
+    for (const [format, icon] of exportIcons) {
+      menu.addItem(item => item.setTitle(t(exportLabel(format))).setIcon(icon).setSection('action')
+        .onClick(() => void this.exportTree(format)));
+    }
   }
 
   /**
@@ -231,6 +271,7 @@ class TreepadView extends ItemView {
     this.fileLabel = null;
     this.readOnlyNotice = null;
     this.status = null;
+    this.historyActions = null;
     window.clearTimeout(this.noticeTimer);
     this.contentEl.replaceChildren();
   }
@@ -240,6 +281,7 @@ class TreepadView extends ItemView {
     const switched = file !== this.requestedFile;
     if (switched) {
       this.requestedFile = file;
+      this.syncHistoryActions();
       this.revision++;
       this.sourceEditor = null;
       this.lastDiskText = null;
@@ -283,6 +325,7 @@ class TreepadView extends ItemView {
     if (opened || renamed || textChanged || editorChanged) this.tree.update(undefined, !textChanged && !editorChanged && !opened);
     if (opened && !this.tree.fit()) this.tree.queueFit();
     this.syncReadOnlyNotice();
+    this.syncHistoryActions();
   }
 
   private syncReadOnlyNotice() {
@@ -316,10 +359,7 @@ class TreepadView extends ItemView {
 
   /** Marks the selected node's first line after switching to the note on a phone. */
   showTreeLine() {
-    // Obsidian's documented way to reach the CodeMirror view; the API does not type it.
-    // https://docs.obsidian.md/Plugins/Editor/Communicating+with+editor+extensions
-    const editor: object | null = this.sourceEditor;
-    const view = editor && 'cm' in editor ? (editor as {cm: EditorView}).cm : undefined;
+    const view = editorView(this.sourceEditor);
     if (!view || this.cursor === null) return;
     const from = view.state.selection.main.from;
     const line = view.state.doc.lineAt(from).from;
@@ -338,6 +378,76 @@ class TreepadView extends ItemView {
       this.tree.refreshTree();
     } else if (!this.ownedRange) {
       this.tree.selectFromEditor();
+    }
+    this.syncHistoryActions();
+  }
+
+  /**
+   * The note editor whose history the tree's Undo and Redo may run now, or null while they must not: the tree follows
+   * the requested note, the note is shown in editing mode by the very editor the tree read (not a replaced one, such
+   * as after the note's tab was closed and opened again), and no node is being renamed. `whileWriting` is for the
+   * check made again by a running Undo or Redo, which itself holds the tree's write.
+   */
+  private historyTarget(whileWriting = false) {
+    const {file, sourceEditor: editor} = this;
+    if (!this.tree || !file || !editor || file !== this.requestedFile || (this.writing && !whileWriting) ||
+        this.tree.editing) return null;
+    const markdown = this.plugin.markdownView(file);
+    if (markdown?.getMode() !== 'source' || markdown.editor !== editor) return null;
+    const view = editorView(editor);
+    return view ? {file, editor, view} : null;
+  }
+
+  private syncHistoryActions() {
+    if (!this.historyActions) return;
+    const target = this.historyTarget();
+    for (const side of ['undo', 'redo'] as const) {
+      const enabled = Boolean(target && canRunHistory(side, target.view.state));
+      const element = this.historyActions[side];
+      // aria-disabled keeps the button in place and announced; the click checks again before running.
+      element.toggleClass('is-disabled', !enabled);
+      element.setAttribute('aria-disabled', String(!enabled));
+    }
+  }
+
+  /**
+   * Undoes or redoes one step of the note's history from the tree, with the same checks as a tree edit: the tree
+   * shows the editor's text and the saved file matches it or the text last confirmed. The editor applies the step
+   * without taking focus, so the tree stays in front and the keyboard stays closed; the tree then follows the editor.
+   */
+  private async runHistory(side: HistorySide) {
+    const target = this.historyTarget();
+    if (!target || !canRunHistory(side, target.view.state)) return;
+    const {file, editor, view} = target, {revision} = this, before = this.text, path = file.path;
+    if (editor.getValue() !== before) {
+      this.showToast(t('staleTreeEdit'));
+      return;
+    }
+    this.writing = true;
+    this.syncHistoryActions();
+    try {
+      const disk = decodeMarkdown(await this.app.vault.readBinary(file));
+      // The note, its editor or its text may have changed while the file was read: run only on the same editor and
+      // text, so the step never lands on another note or on an editor that has replaced this one.
+      const current = this.historyTarget(true);
+      if (this.revision !== revision || current?.file !== file || current.editor !== editor || current.view !== view ||
+          file.path !== path || editor.getValue() !== before || this.text !== before || !canRunHistory(side, view.state)) {
+        this.showToast(t('staleTreeEdit'));
+        return;
+      }
+      if (disk !== before && disk !== this.lastDiskText) {
+        this.showToast(t('diskChanged'));
+        return;
+      }
+      this.lastDiskText = disk;
+      this.tree?.cancelInteraction();
+      historyCommands[side](view);
+    } catch (error) {
+      console.error('Treepad history:', error);
+      this.showToast(t('editFailed'));
+    } finally {
+      this.writing = false;
+      this.syncHistoryActions();
     }
   }
 
@@ -458,12 +568,20 @@ class TreepadView extends ItemView {
         const from = editor.offsetToPos(start), to = editor.offsetToPos(end);
         if (editor.getRange({line: 0, ch: 0}, from) !== change.before.slice(0, start) ||
             editor.getRange(from, to) !== change.before.slice(start, end)) throw new Error(t('rangeChanged'));
-        return {from, to, text};
+        return {from, to, text, start, end};
       });
+      const view = editorView(editor);
       const next = nextStart == null ? undefined : patch.document.nodes.find(node => node.start === nextStart);
       this.publishing = true;
       try {
-        editor.transaction({changes});
+        // One tree edit is one step of the note's history: CodeMirror would otherwise join it with an adjacent edit
+        // made within half a second, such as the next tree edit or typing in the note.
+        if (view) {
+          view.dispatch({changes: changes.map(({start, end, text}) => ({from: start, to: end, insert: text})),
+            annotations: isolateHistory.of('full')});
+        } else {
+          editor.transaction({changes: changes.map(({from, to, text}) => ({from, to, text}))});
+        }
         const range = next ? {from: next.start, to: next.end} : {from: change.focusOffset, to: change.focusOffset};
         const text = editor.getValue();
         this.text = text;
@@ -477,6 +595,7 @@ class TreepadView extends ItemView {
       }
     } finally {
       this.writing = false;
+      this.syncHistoryActions();
     }
   }
 
@@ -572,7 +691,7 @@ export default class TreepadPlugin extends Plugin {
     for (const format of ['pdf', 'png'] as const) {
       this.addCommand({
         id: `export-tree-${format}`,
-        name: t(format === 'pdf' ? 'savePdf' : 'savePng'),
+        name: t(exportLabel(format)),
         checkCallback: checking => {
           const view = this.views()[0];
           if (!view) return false;

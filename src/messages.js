@@ -38,6 +38,8 @@ export const messages = {
   cutSubtree: ['このノードと子孫を切り取り', 'Cut this node and its descendants'],
   pasteAtRoot: ['最上位に貼り付け', 'Paste at the top level'],
   pasteAsChild: ['子として部分木を貼り付け', 'Paste subtree as a child'],
+  moveUp: ['上に移動', 'Move up'],
+  moveDown: ['下に移動', 'Move down'],
   newNode: ['新しいノード', 'New node'],
   nodeName: ['ノード名', 'Node name'],
   taskCheckbox: ['タスクのチェックボックス', 'Task checkbox'],
@@ -80,6 +82,8 @@ export const messages = {
   moveIntoOwnSubtree: ['自分自身や子孫の中には移動できません', 'A node cannot move into itself or one of its descendants.'],
   chooseTargetHeading: ['移動先の見出しを指定してください', 'Choose a destination heading.'],
   moveIntoOwnRange: ['自分自身の範囲に移動できません', 'A node cannot move within its own range.'],
+  cannotMoveUp: ['前に同じ種類の兄弟ノードがないため、上に移動できません', 'This node cannot move up because there is no sibling of the same kind before it.'],
+  cannotMoveDown: ['後に同じ種類の兄弟ノードがないため、下に移動できません', 'This node cannot move down because there is no sibling of the same kind after it.'],
   moveStructureChanged: ['移動先でノードの構造を保てないため、文書を変更しませんでした', 'Treepad could not preserve the node structure at this destination. The document was left unchanged.'],
   selectNodeToDelete: ['削除するノードを選択してください', 'Select the node to delete.'],
   selectNodeToCopy: ['コピーするノードを選択してください', 'Select the node to copy.']
