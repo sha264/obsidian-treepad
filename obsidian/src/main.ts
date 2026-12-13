@@ -2,8 +2,8 @@ import {isolateHistory, redo, undo} from '@codemirror/commands';
 import {Prec, RangeSet, StateEffect, StateField, type EditorState, type Transaction} from '@codemirror/state';
 import {Decoration, EditorView, GutterMarker, gutterLineClass, keymap} from '@codemirror/view';
 import {
-  addIcon, App, editorInfoField, ItemView, MarkdownView, Menu, Modal, normalizePath, Notice, Platform, Plugin, PluginSettingTab, requestUrl, Setting, TFile,
-  type Editor, type WorkspaceLeaf
+  addIcon, App, editorInfoField, ItemView, MarkdownView, Menu, Modal, normalizePath, Notice, Platform, Plugin, PluginSettingTab, requestUrl, Setting, TFile, View,
+  type Editor, type ViewState, type ViewStateResult, type WorkspaceLeaf
 } from 'obsidian';
 import {documentFilename} from '../../src/document-download.js';
 import {decodeMarkdown, prepareTreeEdit, type ParsedDocument, type TreeEdit} from '../../src/engine.js';
@@ -27,6 +27,14 @@ type OwnedRange = Range & {editor: Editor};
 type PreviewSection = {start: number; end: number; path: string};
 // Phones show the tree as a full-screen tab and switch to the note instead of splitting the screen.
 const phoneLayout = () => Platform.isPhone;
+
+// The id Obsidian saves with each tab in the workspace layout. getLeafById is public, but the API does not type the id;
+// without it, the tree simply starts without a known note tab.
+const leafId = (leaf: WorkspaceLeaf | null): string | null => {
+  const id = (leaf as {id?: unknown} | null)?.id;
+  return typeof id === 'string' ? id : null;
+};
+const shownPath = (leaf: WorkspaceLeaf) => leaf.getViewState().state?.file;
 
 // Obsidian's documented way to reach the CodeMirror view; the API does not type it.
 // https://docs.obsidian.md/Plugins/Editor/Communicating+with+editor+extensions
@@ -145,6 +153,20 @@ class TreepadView extends ItemView {
   getViewType() { return VIEW_TYPE; }
   getDisplayText() { return 'Treepad'; }
   getIcon() { return ICON; }
+  get shownFile() { return this.requestedFile; }
+
+  /** Saved in the workspace layout, so the tree shows the same note after Obsidian restarts (#237). */
+  getState() {
+    return {...super.getState(), file: this.requestedFile?.path ?? null, noteTab: leafId(this.plugin.noteTab())};
+  }
+
+  async setState(state: unknown, result: ViewStateResult) {
+    await super.setState(state, result);
+    const {file: path, noteTab} = (state ?? {}) as {file?: unknown, noteTab?: unknown};
+    // A note that was renamed or deleted while Obsidian was closed is not replaced by a guess: the tree asks for one.
+    const file = typeof path === 'string' ? this.app.vault.getFileByPath(path) : null;
+    if (file?.extension === 'md') await this.plugin.restoreTree(this, file, typeof noteTab === 'string' ? noteTab : null);
+  }
 
   async onOpen() {
     this.contentEl.classList.add('treepad-plugin-content');
@@ -321,7 +343,10 @@ class TreepadView extends ItemView {
     }
     const renamed = this.fileLabel!.textContent !== (file?.path ?? t('openMarkdown'));
     this.fileLabel!.textContent = file?.path ?? t('openMarkdown');
-    if (opened || renamed) this.tree.setTitle(file?.basename ?? '');
+    if (opened || renamed) {
+      this.tree.setTitle(file?.basename ?? '');
+      this.app.workspace.requestSaveLayout();
+    }
     if (opened || renamed || textChanged || editorChanged) this.tree.update(undefined, !textChanged && !editorChanged && !opened);
     if (opened && !this.tree.fit()) this.tree.queueFit();
     this.syncReadOnlyNotice();
@@ -664,6 +689,10 @@ class TreepadView extends ItemView {
 export default class TreepadPlugin extends Plugin {
   private lastView: MarkdownView | null = null;
   private lastFile: TFile | null = null;
+  /** The tab whose note the tree follows. It is known by the tab itself, never guessed from a file name. */
+  private noteLeaf: WorkspaceLeaf | null = null;
+  private loadingLeaf: WorkspaceLeaf | null = null;
+  private showingNote: TFile | null = null;
   private readonly actionViews = new WeakSet<MarkdownView>();
   private readonly fileActions = new Set<HTMLElement>();
   private readonly previewSections = new WeakMap<HTMLElement, PreviewSection>();
@@ -686,6 +715,7 @@ export default class TreepadPlugin extends Plugin {
         for (const view of this.views()) view.previewRendered(context.sourcePath);
       }
     });
+    this.reuseNoteTab();
     this.addRibbonIcon(ICON, t('openTree'), () => void this.activateView());
     this.addCommand({id: 'open-tree-view', name: t('openTree'), callback: () => void this.activateView()});
     for (const format of ['pdf', 'png'] as const) {
@@ -723,6 +753,7 @@ export default class TreepadPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
       if (leaf?.view instanceof MarkdownView && leaf.view.file) {
         this.lastView = leaf.view;
+        this.pairNote(leaf);
         this.follow(leaf.view.file);
       }
     }));
@@ -740,6 +771,7 @@ export default class TreepadPlugin extends Plugin {
     }));
     this.app.workspace.onLayoutReady(() => {
       this.installMarkdownActions();
+      this.pairActiveNote();
       this.follow(this.currentFile());
     });
   }
@@ -841,19 +873,200 @@ export default class TreepadPlugin extends Plugin {
     }
   }
 
+  private isMainTab(leaf: WorkspaceLeaf) {
+    let found = false;
+    this.app.workspace.iterateRootLeaves(candidate => { if (candidate === leaf) found = true; });
+    return found;
+  }
+
+  private pairNote(leaf: WorkspaceLeaf) {
+    const tab = this.isMainTab(leaf) ? leaf : null;
+    if (tab === this.noteLeaf) return;
+    this.noteLeaf = tab;
+    this.app.workspace.requestSaveLayout();
+  }
+
+  private pairActiveNote() {
+    const note = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (note?.file) this.pairNote(note.leaf);
+  }
+
+  /** The tab paired with the tree, or null once it is closed. */
+  noteTab() {
+    return this.noteLeaf && this.isMainTab(this.noteLeaf) ? this.noteLeaf : null;
+  }
+
+  /**
+   * Shows the saved note in a tree that Obsidian restored, unless a note is already open in front. Obsidian leaves
+   * background tabs unloaded after a restart, so the tree's own note tab is loaded too: the tree edits through it.
+   */
+  async restoreTree(view: TreepadView, file: TFile, noteTab: string | null) {
+    const current = this.currentFile();
+    if (!current) this.lastFile = file;
+    const {workspace} = this.app;
+    const following = view.follow(current ?? file);
+    // The other tabs may not exist yet while the layout is being restored.
+    workspace.onLayoutReady(() => {
+      // Another note may have been opened, or the tree closed, in the meantime.
+      if (view.shownFile !== file) return;
+      const saved = noteTab === null ? null : workspace.getLeafById(noteTab);
+      if (!this.noteTab() && saved && !(saved.view instanceof TreepadView)) this.pairNote(saved);
+      const tab = this.noteTab() ?? this.tabShowing(file);
+      if (!tab) return;
+      // If the tab cannot be loaded, the tree still shows the saved file, read-only; Back to note tries again.
+      void this.loadTab(tab).catch((error: unknown) => console.error('Treepad note tab:', error))
+        .then(() => view.refreshIfCurrent(file));
+    });
+    await following;
+  }
+
+  private tabShowing(file: TFile) {
+    const paired = this.noteTab();
+    const tabs = this.app.workspace.getLeavesOfType('markdown').filter(leaf => shownPath(leaf) === file.path);
+    return tabs.find(leaf => leaf === paired) ?? tabs[0] ?? null;
+  }
+
+  private async loadTab(leaf: WorkspaceLeaf) {
+    if (!leaf.isDeferred) return;
+    this.loadingLeaf = leaf;
+    try {
+      await leaf.loadIfDeferred();
+    } finally {
+      if (this.loadingLeaf === leaf) this.loadingLeaf = null;
+    }
+  }
+
+  /**
+   * On phones, opens a file picked while the tree is in front in the tree's note tab, as Obsidian does on desktops.
+   * Obsidian reuses the visible tab of each tab group, but a phone has one group and the tree is its visible tab, so
+   * every file would get a new tab (#237). The API has no other way to choose the tab, so this wraps getLeaf and only
+   * answers requests for an existing tab; everything else, including a new tab, goes to Obsidian unchanged.
+   */
+  private reuseNoteTab() {
+    const {workspace} = this.app;
+    const own = Object.prototype.hasOwnProperty.call(workspace, 'getLeaf');
+    // Called with the caller's own `this` below.
+    const original = Reflect.get(workspace, 'getLeaf') as (this: unknown, ...args: unknown[]) => WorkspaceLeaf;
+    let active = true;
+    const reusable = () => {
+      try {
+        return this.reusableNoteTab();
+      } catch (error) {
+        // Opening a file must never depend on this: Obsidian chooses the tab.
+        console.error('Treepad note tab:', error);
+        return null;
+      }
+    };
+    const wrapped = function (this: unknown, ...args: unknown[]) {
+      const tab = active && !args[0] ? reusable() : null;
+      if (!tab) return original.apply(this, args);
+      // Like Obsidian's own choice of an existing tab, this brings it to the front.
+      workspace.setActiveLeaf(tab);
+      return tab;
+    };
+    workspace.getLeaf = wrapped;
+    this.register(() => {
+      active = false;
+      // If another plugin has wrapped getLeaf since, its wrapper stays and this one only passes calls on.
+      if (Reflect.get(workspace, 'getLeaf') !== wrapped) return;
+      if (own) workspace.getLeaf = original;
+      else delete (workspace as Partial<typeof workspace>).getLeaf;
+    });
+  }
+
+  private reusableNoteTab() {
+    const {workspace} = this.app;
+    // Obsidian uses the active view itself when it can show files. A drawer view such as Search may be active instead,
+    // so the tree counts as in front when it is the visible main tab.
+    if (!phoneLayout() || workspace.getActiveViewOfType(View)?.navigation) return null;
+    const front = workspace.getMostRecentLeaf()?.view;
+    if (!(front instanceof TreepadView) || !front.shownFile) return null;
+    const tab = this.noteTab();
+    // A tab that is still loading would ignore the file.
+    return tab && !tab.isDeferred && tab !== this.loadingLeaf && !tab.getViewState().pinned ? tab : null;
+  }
+
   async showNote(file: TFile | null) {
-    if (!file) return;
-    const view = this.markdownView(file);
-    const leaf = view?.leaf ?? this.app.workspace.getLeaf('tab');
-    if (!view) await leaf.openFile(file, {active: true, state: {mode: 'source'}});
-    await this.app.workspace.revealLeaf(leaf);
-    this.app.workspace.setActiveLeaf(leaf, {focus: false});
+    // A second tap waits for the first: Obsidian ignores a file opened in a tab that is still opening one.
+    if (!file || this.showingNote === file) return;
+    this.showingNote = file;
+    try {
+      await this.switchToNote(file);
+    } finally {
+      if (this.showingNote === file) this.showingNote = null;
+    }
+  }
+
+  private async switchToNote(file: TFile) {
+    const {workspace} = this.app;
+    const front = workspace.getMostRecentLeaf();
+    const before = new Set<WorkspaceLeaf>();
+    workspace.iterateRootLeaves(tab => { before.add(tab); });
+    let leaf = this.markdownView(file)?.leaf ?? this.tabShowing(file);
+    let previous: {view: ViewState, place: unknown} | null = null;
+    // While the note loads, the person may go to another tab, close this one or open another note in it. What they did
+    // last stays: the note loads in the background and comes to the front once, and nothing moves after that.
+    let expected = front;
+    const closed = () => {
+      let open = false;
+      workspace.iterateAllLeaves(candidate => { if (candidate === leaf) open = true; });
+      return !open;
+    };
+    const otherNote = () => {
+      const shown = leaf && shownPath(leaf);
+      return Boolean(previous && shown && shown !== file.path && shown !== previous.view.state?.file);
+    };
+    const movedOn = () => {
+      const now = workspace.getMostRecentLeaf();
+      return closed() || otherNote() || (now !== expected && now !== leaf);
+    };
+    try {
+      if (!leaf) {
+        const paired = this.noteTab();
+        leaf = paired && !paired.getViewState().pinned ? paired : workspace.getLeaf('tab');
+        // Obsidian brings a new tab to the front at once.
+        expected = workspace.getMostRecentLeaf();
+      }
+      await this.loadTab(leaf);
+      if (movedOn()) return;
+      if (shownPath(leaf) !== file.path) {
+        previous = {view: leaf.getViewState(), place: leaf.getEphemeralState()};
+        await leaf.openFile(file, {active: false, state: {mode: 'source'}});
+        if (movedOn()) return;
+        // Obsidian does not reject when it cannot read the note: it leaves the tab empty.
+        if (shownPath(leaf) !== file.path) throw new Error(`${file.path} did not open`);
+      }
+      workspace.setActiveLeaf(leaf, {focus: false});
+      expected = leaf;
+      // Opens the drawer if the note is in one.
+      await workspace.revealLeaf(leaf);
+      if (movedOn()) return;
+    } catch (error) {
+      console.error('Treepad note tab:', error);
+      if (!leaf || closed()) return;
+      // The tabs go back to what they showed and the tree stays in front, so Back to note can be tried again.
+      new Notice(t('noteOpenFailed'));
+      const other = otherNote();
+      if (!other && front && this.isMainTab(front) && workspace.getMostRecentLeaf() === expected) workspace.setActiveLeaf(front, {focus: false});
+      if (other) return;
+      if (!before.has(leaf)) leaf.detach();
+      else if (previous) {
+        // As for Obsidian's own Back, popstate keeps the failed view out of the tab's history; the API does not type it.
+        // Without the saved icon and title, Obsidian loads the view now instead of when the tab is next shown.
+        const {type, state} = previous.view;
+        const view: ViewState & {popstate: boolean} = {type, state, active: false, popstate: true};
+        await leaf.setViewState(view, previous.place)
+          .catch((failure: unknown) => console.error('Treepad note tab:', failure));
+      }
+      return;
+    }
     // Scroll after the note's tab is visible so CodeMirror can measure it.
     window.requestAnimationFrame(() => { for (const tree of this.views()) tree.showTreeLine(); });
   }
 
   private async activateView(file = this.currentFile()) {
     const {workspace} = this.app;
+    this.pairActiveNote();
     const existing = workspace.getLeavesOfType(VIEW_TYPE)[0];
     // As in the Web version, desktops place the tree beside the note; phones switch between full-screen tabs.
     const note = this.markdownView(file)?.leaf;
@@ -864,9 +1077,10 @@ export default class TreepadPlugin extends Plugin {
       return;
     }
     if (leaf.view instanceof TreepadView) workspace.setActiveLeaf(leaf, {focus: false});
-    else await leaf.setViewState({type: VIEW_TYPE, active: true});
+    // A tree that Obsidian restored in the background opens with the note it was saved with.
+    else await leaf.setViewState({...(leaf.isDeferred ? leaf.getViewState() : {}), type: VIEW_TYPE, active: true});
     await workspace.revealLeaf(leaf);
-    if (leaf.view instanceof TreepadView) await leaf.view.follow(file);
+    if (leaf.view instanceof TreepadView) await leaf.view.follow(file ?? this.currentFile());
   }
 }
 

@@ -197,7 +197,7 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate, {onTra
   }
 
   return {fit, render, localizeZoomLabel, setFitSelection, panBy, startZoom, zoomBetween, keepEditorVisible, focusNode, setTouchInput, stopAnimation,
-    editScale, get scale() { return scale; }};
+    editScale, get scale() { return scale; }, get camera() { return {x: offsetX, y: offsetY, scale}; }};
 
 }
 

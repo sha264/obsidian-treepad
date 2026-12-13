@@ -4,6 +4,7 @@ import {measureTreeForExport} from './tree-export-layout.js';
 import {copySubtree, cutSubtreeToClipboard, getSubtreePaste, subtreeClipboardMessage} from './subtree-clipboard.js';
 import {appendControlIcon, clipboardControls, fitNodeInput, makeTaskCheckbox} from './tree-controls.js';
 import {attachDesktopTreeInput, attachTouchTreeInput, createTreeViewport} from './tree-viewport.js';
+import {createTreeMotion} from './tree-motion.js';
 import {EditError, parseDocument, findNode, addChild, addSibling, appendDocument, assertTreeEditable, clearDocument, cutSubtree, deleteNode, nextSiblingAfterRemoval, renameNode, taskMarker, toggleTask, toggleNodeImportance, setNodeMark, markColors, pasteSubtree, pasteSubtreeAt, moveNode, moveNodeUp, moveNodeDown, previousSwappableSibling, nextSwappableSibling, nodeDropDestination, treeEditKeepsText} from './engine.js';
 
 /**
@@ -74,7 +75,10 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
   const {signal} = events;
   const treeAlignment = $('treeAlignment');
   const zoomLabel = $('zoomLabel');
+  const treeMotion = createTreeMotion(stage, wires, () => treeViewport.camera);
   const treeViewport = createTreeViewport(viewport, stage, zoomLabel, t, {onTransform() {
+    // A pan or zoom by the user (or a fit) ends a swap's motion where it was going.
+    treeMotion.cancel();
     closeMarkPalette();
     followTouchControls();
   }});
@@ -123,7 +127,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     if(key)element.setAttribute(attribute,t(key));
    }
   }
-  function setTreeEditing(active){if(active)closeMarkPalette();editing=active;onEditingChange(active)}
+  function setTreeEditing(active){if(active){closeMarkPalette();treeMotion.cancel()}editing=active;onEditingChange(active)}
   function selectNode(n,{revealEditor=false,focusEditor=true}={}){
    if(!n||(n!==virtualRoot&&!doc.nodes.includes(n)))return;
    if(n===virtualRoot)editor.clearTreeSelection();
@@ -200,8 +204,11 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     // elements as the Markdown swaps, so each element, with the pointer's hover and the keyboard focus, stays with
     // its own node. Only the other sibling's elements move: moving the node's own would drop the focus from its
     // button. Nothing moves if the change fails or the tree was redrawn for another change in the meantime.
+    // Where the nodes and the tree are seen just before the redraw, for the motion to them from there (#235).
+    let seen=null;
     const reorder=()=>{
      if(doc!==pressedDoc)return;
+     seen=treeMotion.capture(treeView);
      const subtree=node=>[node,...node.children.flatMap(subtree)];
      const elements=node=>subtree(node).map(each=>treeView.bySource.get(each)?.element);
      const own=elements(target), moving=elements(other);
@@ -214,6 +221,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
      if(!moved)return;
      const after=moved.getBoundingClientRect();
      if(before&&(after.width||after.height))treeViewport.panBy(before.left-after.left,before.top-after.top);
+     treeMotion.play(seen,treeView);
      if(showTouchActions)setTouchNode(moved);
      // The focus is lost when the elements were built again (subtrees of different shapes): give it back to the same
      // button. At the top or the end that button stays focused but unavailable, so repeated Enter stops there; the
@@ -521,6 +529,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    updateNodeElement(el,n);return el;
   }
   function draw(){
+   treeMotion.cancel();
    treeView=createTreeView(doc,virtualRoot,draftNode);
    const {nodes}=treeView,existing=Array.from(nodesLayer.children);
    const reusable=existing.length===nodes.length&&existing.every((el,index)=>el.dataset.type===nodes[index].source.type);
@@ -539,6 +548,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
   function layoutVisibleTree(){
    // A hidden panel gives every node a zero-sized box. Wait until it can be measured.
    if(!treeView||!treeNeedsLayout||!viewport.clientWidth||!viewport.clientHeight)return;
+   treeMotion.cancel();
    const {root,nodes}=treeView;
    stage.style.width='10000px';
    for(const node of nodes){node.w=node.element.offsetWidth;node.h=node.element.offsetHeight}
@@ -1004,6 +1014,8 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     });
     observer.observe(viewport);
     function cancelInteraction(){
+      // A swap's motion ends at its layout place, and its frame is not left to draw on a tree being reset or destroyed.
+      treeMotion.cancel();
       closeMarkPalette();
       cancelTreeEdit?.();
       cancelTouches();
@@ -1029,6 +1041,8 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     }
     function measureExport(){
       if(editing)return null;
+      // An export during a swap's motion measures the nodes, labels and lines where they end (#235), not mid-way.
+      treeMotion.cancel();
       cancelAnimationFrame(renderFrame);
       if(doc?.text!==(editor.readOnly?editor.sourceText:editor.text))update();
       else layoutVisibleTree();

@@ -7,6 +7,7 @@ const pluginMessages = {
   openTree: ['ツリービューを開く', 'Open tree view'],
   openFileTree: ['このファイルをTreepadで開く', 'Open this file in Treepad'],
   openFailed: ['Treepadビューを開けませんでした', 'Could not open the Treepad view.'],
+  noteOpenFailed: ['ノートを開けませんでした。もう一度お試しください', 'Could not open the note. Please try again.'],
   backToNote: ['ノートに戻る', 'Back to note'],
   undo: ['元に戻す', 'Undo'],
   redo: ['やり直す', 'Redo'],
