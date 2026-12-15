@@ -22,7 +22,7 @@
   --radius-small:6px;
   --radius-control:8px;
   --shadow-popover:0 1px 2px #00000009,0 8px 24px #0000000d;
-  --node-control-size:32px;
+  --node-control-size:24px;
   --touch-node-control-size:32px;
   display:flex;flex:1;min-height:0;font-size:16px;line-height:normal;
   /* Obsidian shows every aria-label as a tooltip; keep the Web version's native title hints only. */
@@ -58,18 +58,18 @@
 .treepad-plugin-view .treepad-tree,.treepad-plugin-view .treepad-tree *{corner-shape:round}
 .treepad-plugin-view .treepad-tree .zoomlabel{height:auto;line-height:normal;background-color:var(--chrome)}
 .treepad-plugin-view .treepad-tree .zoomlabel:active{background-color:var(--hover)}
-.treepad-plugin-view .treepad-tree :is(.node-add,.node-add-sibling,.node-importance){background-color:var(--surface)}
+.treepad-plugin-view .treepad-tree :is(.node-add,.node-add-sibling,.node-importance){background-color:color-mix(in srgb,var(--surface) 80%,transparent)}
 .treepad-plugin-view .treepad-tree .node-controls button,
 .treepad-plugin-view .treepad-tree .node-controls button:disabled{background-color:transparent}
-.treepad-plugin-view .treepad-tree .node-importance[data-mark]{background-color:var(--mark-bg)}
+.treepad-plugin-view .treepad-tree .node-importance[data-mark]{background-color:color-mix(in srgb,var(--mark-bg) 80%,transparent)}
 .treepad-plugin-view .treepad-tree .node-edit{background-color:transparent}
 /* Same hover rules as the shared stylesheet: control buttons always, the zoom label only with a hover pointer.
-   Obsidian's hover color is translucent, so layer it over an opaque base for controls that float over the tree. */
+   Obsidian's hover color is translucent, so layer it over the controls' own fill, which lets 20% of the tree through (#291). */
 .treepad-plugin-view .treepad-tree .node-controls button:enabled:hover{background-color:var(--hover)}
 .treepad-plugin-view .treepad-tree :is(.node-add,.node-add-sibling,.node-importance):hover{
-  background-color:var(--surface);background-image:linear-gradient(var(--hover),var(--hover));
+  background-color:color-mix(in srgb,var(--surface) 80%,transparent);background-image:linear-gradient(var(--hover),var(--hover));
 }
-.treepad-plugin-view .treepad-tree .node-importance[data-mark]:hover{background-color:var(--mark-bg)}
+.treepad-plugin-view .treepad-tree .node-importance[data-mark]:hover{background-color:color-mix(in srgb,var(--mark-bg) 80%,transparent)}
 @media(hover:hover){
   .treepad-plugin-view .treepad-tree .zoomlabel:hover{background-color:var(--chrome);background-image:linear-gradient(var(--hover),var(--hover))}
 }

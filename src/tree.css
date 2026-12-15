@@ -85,31 +85,37 @@
 :where(.treepad-tree) .node-edit:focus,:where(.treepad-tree) .node-edit:focus-visible{border:0;outline:0;box-shadow:none}
 :where(.treepad-tree) .node.editing{z-index:30;background:var(--subtree-root)}
 :where(.treepad-tree) .node.editing.editing-in-place{background:transparent;transition:none}
+/* The controls around a node let 20% of what lies behind them show through their fill (#291): the border, shadow and icon
+   stay opaque, and so do their size and place. A mark's color and the hover color are as translucent as the white fill.
+   A browser without color-mix() keeps the opaque fill declared before it. */
 :where(.treepad-tree) .node-controls{
- display:flex;align-items:center;padding:0 2px;background:var(--surface);
+ display:flex;align-items:center;padding:0 2px;background:var(--surface);background:color-mix(in srgb,var(--surface) 80%,transparent);
  border:1px solid var(--outline);border-radius:var(--radius-control);box-shadow:var(--shadow-popover);
 }
-/* Every control around a node is a 32px square on screen at any zoom (#267). The left and right buttons are joined to the
-   sides of a box centered on the node, as wide as the node on screen but at least 34px (the lower button and a pixel each
-   side), so a node zoomed out below that moves them out only as far as they need not to overlap the lower button; a node of
+/* Every control around a node is a square of --node-control-size on screen at any zoom (#267): 24px with a mouse, and
+   32px (--touch-node-control-size) on a touch screen, that is a coarse pointer or a tree that has been touched (#291). The
+   left and right buttons are joined to the sides of a box centered on the node, as wide as the node on screen but at least
+   the lower button and a pixel each side (26px, 34px on touch), so a node zoomed out below that moves them out only as far as they need not to overlap the lower button; a node of
    usual width is the box, and they start on its transparent border. The lower button is joined to the node, and the
    toolbar keeps 4px above the node and the buttons beside it. --node-control-reach is half that least width; the tree
    itself never moves. Touch places the same layout outside the stage (positionTouchControls in tree-view.js). */
-:where(.treepad-tree) .node{--node-control-reach:calc(var(--node-control-size,32px) / 2 + 1px)}
+:where(.treepad-tree) .previewbody[data-input=touch]{--node-control-size:var(--touch-node-control-size,32px)}
+@media(pointer:coarse){:where(.treepad-tree) .previewbody{--node-control-size:var(--touch-node-control-size,32px)}}
+:where(.treepad-tree) .node{--node-control-reach:calc(var(--node-control-size,24px) / 2 + 1px)}
 :where(.treepad-tree) .node > .node-controls{
- position:absolute;left:50%;bottom:max(calc(100% + 4px * var(--treepad-control-scale,1)),calc(50% + (var(--node-control-size,32px) / 2 + 4px) * var(--treepad-control-scale,1)));z-index:20;
+ position:absolute;left:50%;bottom:max(calc(100% + 4px * var(--treepad-control-scale,1)),calc(50% + (var(--node-control-size,24px) / 2 + 4px) * var(--treepad-control-scale,1)));z-index:20;
  transform:translateX(-50%) scale(var(--treepad-control-scale,1));transform-origin:center bottom;
  opacity:0;pointer-events:none;transition:opacity .12s;
 }
 :where(.treepad-tree) .node-add,:where(.treepad-tree) .node-add-sibling,:where(.treepad-tree) .node-importance,:where(.treepad-tree) .node-controls button{
- display:grid;place-items:center;flex:none;width:var(--node-control-size,32px);height:var(--node-control-size,32px);padding:0;
+ display:grid;place-items:center;flex:none;width:var(--node-control-size,24px);height:var(--node-control-size,24px);padding:0;
  color:var(--text);line-height:0;
 }
-:where(.treepad-tree) .node-add,:where(.treepad-tree) .node-add-sibling,:where(.treepad-tree) .node-importance{border:1px solid var(--accent-line,var(--outline));border-radius:var(--radius-small);background:var(--surface)}
+:where(.treepad-tree) .node-add,:where(.treepad-tree) .node-add-sibling,:where(.treepad-tree) .node-importance{border:1px solid var(--accent-line,var(--outline));border-radius:var(--radius-small);background:var(--surface);background:color-mix(in srgb,var(--surface) 80%,transparent)}
 :where(.treepad-tree) .node-controls button{border:0;border-radius:var(--radius-small);background:transparent}
-:where(.treepad-tree) .node-controls button:hover,:where(.treepad-tree) .node-add:hover,:where(.treepad-tree) .node-add-sibling:hover,:where(.treepad-tree) .node-importance:hover{background:var(--hover)}
+:where(.treepad-tree) .node-controls button:hover,:where(.treepad-tree) .node-add:hover,:where(.treepad-tree) .node-add-sibling:hover,:where(.treepad-tree) .node-importance:hover{background:var(--hover);background:color-mix(in srgb,var(--hover) 80%,transparent)}
 :where(.treepad-tree) .node-controls button:is(:disabled,[aria-disabled=true]){opacity:.35;cursor:default;background:transparent}
-:where(.treepad-tree) .node-importance[data-mark]{background:var(--mark-bg);color:var(--ink)}
+:where(.treepad-tree) .node-importance[data-mark]{background:var(--mark-bg);background:color-mix(in srgb,var(--mark-bg) 80%,transparent);color:var(--ink)}
 :where(.treepad-tree) .node-add svg,:where(.treepad-tree) .node-add-sibling svg,:where(.treepad-tree) .node-importance svg,:where(.treepad-tree) .node-controls button svg{display:block;width:18px;height:18px;pointer-events:none}
 :where(.treepad-tree) .control-mark{fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
 :where(.treepad-tree) .node > .node-add,:where(.treepad-tree) .node > .node-add-sibling,:where(.treepad-tree) .node > .node-importance{position:absolute;z-index:21;opacity:0;pointer-events:none;transition:opacity .12s}
@@ -125,7 +131,7 @@
 :where(.treepad-tree) .previewbody:not([data-input=touch]) .stage:not(.is-node-dragging) .node:hover:not(.editing,.drop-before)::before{
  content:"";position:absolute;left:50%;top:50%;z-index:-1;transform:translate(-50%,-50%);
  width:max(calc(100% + 2px),calc(var(--node-control-reach) * 2 * var(--treepad-control-scale,1)));
- height:max(calc(100% + 2px),calc(var(--node-control-size,32px) * var(--treepad-control-scale,1)));
+ height:max(calc(100% + 2px),calc(var(--node-control-size,24px) * var(--treepad-control-scale,1)));
 }
 :where(.treepad-tree) .node > :is(.node-add,.node-add-sibling,.node-importance)::before{inset:-1px}
 :where(.treepad-tree) .node > .node-importance[aria-expanded=true],:where(.treepad-tree) .node:hover > :is(.node-add,.node-controls,.node-add-sibling,.node-importance),:where(.treepad-tree) .node[data-type=virtual]:focus-visible > .node-controls,:where(.treepad-tree) .node > :is(.node-add,.node-add-sibling,.node-importance):focus-visible,:where(.treepad-tree) .node > .node-controls:has(:focus-visible){opacity:1;pointer-events:auto}

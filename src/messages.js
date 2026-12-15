@@ -31,7 +31,6 @@ export const messages = {
   markBlue: ['青', 'Blue'],
   markPurple: ['紫', 'Purple'],
   markPink: ['ピンク', 'Pink'],
-  nodeActions: ['クリックでMarkdownに移動・ダブルクリックで編集', 'Click to jump to Markdown, double-click to edit'],
   copyAll: ['文書全体をコピー', 'Copy entire document'],
   copySubtree: ['このノードと子孫をコピー', 'Copy this node and its descendants'],
   cutAll: ['文書全体を切り取り', 'Cut entire document'],

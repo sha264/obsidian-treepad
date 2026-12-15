@@ -108,7 +108,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
   let draftNode=null;
   // `cancelTreeEdit` discards a node edit; `interruptTreeEdit` closes it for a change of the Markdown made elsewhere
   // (another window or device) and returns how to open it again on the redrawn tree with what was typed.
-  let cancelTreeEdit=null, interruptTreeEdit=null, resizeTreeEdit=null, composingTreeEdit=false, updateAfterComposition=false;
+  let cancelTreeEdit=null, interruptTreeEdit=null, resizeTreeEdit=null, composingNodeInput=null;
   // Set when a node edit is confirmed before the tree caught up with a change made elsewhere: it is confirmed on the
   // node found again once the tree is redrawn.
   let commitAfterRedraw=false;
@@ -465,7 +465,6 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
      });
      el.appendChild(importance);
     }
-    labelControl(el,'nodeActions',['title']);
     el.addEventListener('click',e=>{if(allowTouch&&(e.pointerType==='touch'||(viewport.dataset.input==='touch'&&e.detail>0))){e.preventDefault();return}if(suppressDragClick){e.preventDefault();return}const link=e.target.closest('a');if(link){e.preventDefault();e.stopPropagation();clearTimeout(pendingLinkTimer);pendingLinkTimer=setTimeout(()=>openLink(link),260);return}if(editing||drag?.active||e.detail>1)return;selectNode(current(),{revealEditor:true})});
     // A double click on a button (also one disabled by the first click, such as move up at the top) is not a rename.
     el.addEventListener('dblclick',e=>{if(viewport.dataset.input==='touch'||e.target.closest('button'))return;e.preventDefault();e.stopPropagation();clearTimeout(pendingLinkTimer);beginEditing(current(),el)});
@@ -562,7 +561,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    let resume=null;
    if(doc?.text!==text){
     // A change during IME composition waits until the text is confirmed, so the composition is not cut off.
-    if(composingTreeEdit){updateAfterComposition=true;return}
+    if(composingNodeInput)return;
     resume=interruptTreeEdit?.()??null;
     closeMarkPalette();clearDrag();setTouchNode(null);doc=prepared?.text===text?prepared:parseDocument(text);
    }
@@ -591,14 +590,12 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
   // Watches IME composition in a node editor, and carries what was typed into the editor opened again after a change
   // made elsewhere; when the node is gone, the typed text is shown so it is not lost.
   function keepTyping(input,original,reopen){
-   input.addEventListener('compositionstart',()=>{composingTreeEdit=true});
-   input.addEventListener('compositionend',()=>{
-    composingTreeEdit=false;
-    if(updateAfterComposition){updateAfterComposition=false;queueMicrotask(()=>update())}
+   input.addEventListener('compositionstart',()=>{
+    if(input.ownerDocument.activeElement===input)composingNodeInput=input;
    });
+   input.addEventListener('compositionend',()=>endNodeComposition(input));
    return close=>{
     const value=input.value, selection=[input.selectionStart,input.selectionEnd], commit=commitAfterRedraw;
-    composingTreeEdit=commitAfterRedraw=false;
     close();
     return next=>{
      if(!reopen(next,{value,selection,commit})){
@@ -607,6 +604,12 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
      }
     };
    };
+  }
+  // Closing the field also ends its hold on redraws. A removed field may never receive compositionend.
+  function endNodeComposition(input){
+   if(composingNodeInput!==input)return;
+   composingNodeInput=null;
+   if(treeIsStale())queueUpdate();
   }
   function queueUpdate(){cancelAnimationFrame(renderFrame);renderFrame=requestAnimationFrame(()=>update())}
   function refreshTree(prepared){cancelAnimationFrame(renderFrame);update(prepared)}
@@ -707,7 +710,9 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    let done=false;
    const finish=(commit,redraw=true)=>{
     if(done)return;
-    if(commit&&treeIsStale()){commitAfterRedraw=true;update();return}
+    endNodeComposition(input);
+    if(commit&&treeIsStale()){commitAfterRedraw=true;refreshTree();return}
+    commitAfterRedraw=false;
     done=true;cancelTreeEdit=interruptTreeEdit=null;
     const raw=input.value.trim(), focusEditor=finishTreeEditing(input);
     draftNode=null;
@@ -755,7 +760,9 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    }
    let done=false;
    const finish=commit=>{if(done)return;
-    if(commit&&treeIsStale()){commitAfterRedraw=true;update();return}
+    endNodeComposition(input);
+    if(commit&&treeIsStale()){commitAfterRedraw=true;refreshTree();return}
+    commitAfterRedraw=false;
     done=true;cancelTreeEdit=interruptTreeEdit=resizeTreeEdit=null;
     const focusEditor=finishTreeEditing(input);
     const raw=input.value;field.remove();label.hidden=false;label.style.removeProperty('visibility');el.classList.remove('editing','editing-in-place');
