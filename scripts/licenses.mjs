@@ -49,6 +49,10 @@ async function readLicense(directory,license,manifest){
   const files=await readdir(directory);
   const licenseFile=files.find(file=>/^licen[cs]e(?:\..+)?$/i.test(file));
   if(licenseFile)return readFile(join(directory,licenseFile),'utf8');
+  // Firebase's npm tarballs omit the license. Keep a copy from the upstream SDK repository.
+  if(license==='Apache-2.0'&&manifest.repository?.url==='git+https://github.com/firebase/firebase-js-sdk.git'){
+    return readFile(new URL('../assets/licenses/firebase-js-sdk.txt',import.meta.url),'utf8');
+  }
   if(license==='MIT'){
     const readmeFile=files.find(file=>/^readme(?:\..+)?$/i.test(file));
     const readme=readmeFile?await readFile(join(directory,readmeFile),'utf8'):'';

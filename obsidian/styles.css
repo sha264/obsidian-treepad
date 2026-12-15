@@ -22,6 +22,7 @@
   --radius-small:6px;
   --radius-control:8px;
   --shadow-popover:0 1px 2px #00000009,0 8px 24px #0000000d;
+  --node-control-size:32px;
   --touch-node-control-size:32px;
   display:flex;flex:1;min-height:0;font-size:16px;line-height:normal;
   /* Obsidian shows every aria-label as a tooltip; keep the Web version's native title hints only. */
@@ -43,7 +44,7 @@
 .treepad-plugin-view .treepad-tree .node-edit,.treepad-plugin-view .treepad-tree .node-edit:is(:focus,:focus-visible,:hover){border:0;outline:0;box-shadow:none}
 /* Obsidian's button styles outrank the shared :where() rules, so restate the Web version's control sizes. */
 .treepad-plugin-view .treepad-tree :is(.node-add,.node-add-sibling,.node-importance,.node-controls button){
-  width:24px;height:24px;min-width:0;padding:0;font-weight:inherit;font-size:inherit;
+  width:var(--node-control-size);height:var(--node-control-size);min-width:0;padding:0;font-weight:inherit;font-size:inherit;
 }
 .treepad-plugin-view .treepad-tree .mark-swatch{
   width:var(--mark-swatch-size);height:var(--mark-swatch-size);min-width:0;padding:0;background-color:var(--mark-bg);
@@ -53,14 +54,6 @@
   border:1px solid var(--outline);background-color:var(--mark-clear-fill);
 }
 .treepad-plugin-view .treepad-tree .mark-clear:enabled:hover{background-color:var(--mark-clear-fill)}
-.treepad-plugin-view .treepad-tree .touch-node-actions :is(.node-add,.node-add-sibling,.node-importance,.node-controls button){
-  width:var(--touch-node-control-size);height:var(--touch-node-control-size);
-}
-@media(pointer:coarse){
-  .treepad-plugin-view .treepad-tree .previewbody[data-root-only] .node[data-type="virtual"] > .node-add{
-    width:var(--touch-node-control-size);height:var(--touch-node-control-size);
-  }
-}
 /* Obsidian gives buttons superellipse corners, a gray background, and form fields a white background. */
 .treepad-plugin-view .treepad-tree,.treepad-plugin-view .treepad-tree *{corner-shape:round}
 .treepad-plugin-view .treepad-tree .zoomlabel{height:auto;line-height:normal;background-color:var(--chrome)}

@@ -89,22 +89,23 @@
  display:flex;align-items:center;padding:0 2px;background:var(--surface);
  border:1px solid var(--outline);border-radius:var(--radius-control);box-shadow:var(--shadow-popover);
 }
+/* Every control around a node is a 32px square on screen at any zoom (#267). The left and right buttons are joined to the
+   sides of a box centered on the node, as wide as the node on screen but at least 34px (the lower button and a pixel each
+   side), so a node zoomed out below that moves them out only as far as they need not to overlap the lower button; a node of
+   usual width is the box, and they start on its transparent border. The lower button is joined to the node, and the
+   toolbar keeps 4px above the node and the buttons beside it. --node-control-reach is half that least width; the tree
+   itself never moves. Touch places the same layout outside the stage (positionTouchControls in tree-view.js). */
+:where(.treepad-tree) .node{--node-control-reach:calc(var(--node-control-size,32px) / 2 + 1px)}
 :where(.treepad-tree) .node > .node-controls{
- position:absolute;left:50%;bottom:calc(100% + 4px * var(--treepad-control-scale,1));z-index:20;
+ position:absolute;left:50%;bottom:max(calc(100% + 4px * var(--treepad-control-scale,1)),calc(50% + (var(--node-control-size,32px) / 2 + 4px) * var(--treepad-control-scale,1)));z-index:20;
  transform:translateX(-50%) scale(var(--treepad-control-scale,1));transform-origin:center bottom;
  opacity:0;pointer-events:none;transition:opacity .12s;
 }
-:where(.treepad-tree) .node[data-type=virtual] > .node-controls{
- bottom:calc(50% + 16px * var(--treepad-control-scale,1));
-}
-:where(.treepad-tree) .node[data-type=virtual].has-label > .node-controls{
- bottom:calc(100% + 4px * var(--treepad-control-scale,1));
-}
 :where(.treepad-tree) .node-add,:where(.treepad-tree) .node-add-sibling,:where(.treepad-tree) .node-importance,:where(.treepad-tree) .node-controls button{
- display:grid;place-items:center;flex:none;width:24px;height:24px;padding:0;
+ display:grid;place-items:center;flex:none;width:var(--node-control-size,32px);height:var(--node-control-size,32px);padding:0;
  color:var(--text);line-height:0;
 }
-:where(.treepad-tree) .node-add,:where(.treepad-tree) .node-add-sibling,:where(.treepad-tree) .node-importance{border:1px solid var(--outline);border-radius:50%;background:var(--surface)}
+:where(.treepad-tree) .node-add,:where(.treepad-tree) .node-add-sibling,:where(.treepad-tree) .node-importance{border:1px solid var(--accent-line,var(--outline));border-radius:var(--radius-small);background:var(--surface)}
 :where(.treepad-tree) .node-controls button{border:0;border-radius:var(--radius-small);background:transparent}
 :where(.treepad-tree) .node-controls button:hover,:where(.treepad-tree) .node-add:hover,:where(.treepad-tree) .node-add-sibling:hover,:where(.treepad-tree) .node-importance:hover{background:var(--hover)}
 :where(.treepad-tree) .node-controls button:is(:disabled,[aria-disabled=true]){opacity:.35;cursor:default;background:transparent}
@@ -112,17 +113,21 @@
 :where(.treepad-tree) .node-add svg,:where(.treepad-tree) .node-add-sibling svg,:where(.treepad-tree) .node-importance svg,:where(.treepad-tree) .node-controls button svg{display:block;width:18px;height:18px;pointer-events:none}
 :where(.treepad-tree) .control-mark{fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
 :where(.treepad-tree) .node > .node-add,:where(.treepad-tree) .node > .node-add-sibling,:where(.treepad-tree) .node > .node-importance{position:absolute;z-index:21;opacity:0;pointer-events:none;transition:opacity .12s}
-:where(.treepad-tree) .node > .node-add{top:50%;left:calc(100% + 4px * var(--treepad-control-scale,1));transform:translateY(-50%) scale(var(--treepad-control-scale,1));transform-origin:left center}
-:where(.treepad-tree) .node > .node-add-sibling{left:50%;top:calc(100% + 4px * var(--treepad-control-scale,1));transform:translateX(-50%) scale(var(--treepad-control-scale,1));transform-origin:center top}
-:where(.treepad-tree) .node > .node-importance{top:50%;right:calc(100% + 4px * var(--treepad-control-scale,1));transform:translateY(-50%) scale(var(--treepad-control-scale,1));transform-origin:right center}
-/* Keep the controls reachable while crossing the space between the node and each button. */
-:where(.treepad-tree) .node > .node-controls::after,:where(.treepad-tree) .node > .node-add::before,:where(.treepad-tree) .node > .node-add-sibling::before,:where(.treepad-tree) .node > .node-importance::before{content:"";position:absolute}
+:where(.treepad-tree) .node > .node-add{top:50%;left:max(100%,calc(50% + var(--node-control-reach) * var(--treepad-control-scale,1)));transform:translateY(-50%) scale(var(--treepad-control-scale,1));transform-origin:left center}
+:where(.treepad-tree) .node > .node-add-sibling{left:50%;top:100%;transform:translateX(-50%) scale(var(--treepad-control-scale,1));transform-origin:center top}
+:where(.treepad-tree) .node > .node-importance{top:50%;right:max(100%,calc(50% + var(--node-control-reach) * var(--treepad-control-scale,1)));transform:translateY(-50%) scale(var(--treepad-control-scale,1));transform-origin:right center}
+/* The pointer crosses no gap: each button's box, the rounded corners included, is all button, and while a mouse hovers the
+   node, an area as wide as the box and as high as the node or the buttons beside it keeps it hovered, which a 5px band under
+   the toolbar reaches. That area lies under the node's content (z-index -1 in the hovered node), and a press on it acts on
+   the node. */
+:where(.treepad-tree) .node > .node-controls::after,:where(.treepad-tree) .node > :is(.node-add,.node-add-sibling,.node-importance)::before{content:"";position:absolute}
 :where(.treepad-tree) .node > .node-controls::after{inset:100% 0 -5px}
-:where(.treepad-tree) .node[data-type=virtual] > .node-controls::after{inset:100% calc(50% - 4px) -18px}
-:where(.treepad-tree) .node[data-type=virtual].has-label > .node-controls::after{inset:100% 0 -5px}
-:where(.treepad-tree) .node > .node-importance::before{inset:0 -5px 0 100%}
-:where(.treepad-tree) .node > .node-add::before{inset:0 100% 0 -5px}
-:where(.treepad-tree) .node > .node-add-sibling::before{inset:-5px 0 100%}
+:where(.treepad-tree) .previewbody:not([data-input=touch]) .stage:not(.is-node-dragging) .node:hover:not(.editing,.drop-before)::before{
+ content:"";position:absolute;left:50%;top:50%;z-index:-1;transform:translate(-50%,-50%);
+ width:max(calc(100% + 2px),calc(var(--node-control-reach) * 2 * var(--treepad-control-scale,1)));
+ height:max(calc(100% + 2px),calc(var(--node-control-size,32px) * var(--treepad-control-scale,1)));
+}
+:where(.treepad-tree) .node > :is(.node-add,.node-add-sibling,.node-importance)::before{inset:-1px}
 :where(.treepad-tree) .node > .node-importance[aria-expanded=true],:where(.treepad-tree) .node:hover > :is(.node-add,.node-controls,.node-add-sibling,.node-importance),:where(.treepad-tree) .node[data-type=virtual]:focus-visible > .node-controls,:where(.treepad-tree) .node > :is(.node-add,.node-add-sibling,.node-importance):focus-visible,:where(.treepad-tree) .node > .node-controls:has(:focus-visible){opacity:1;pointer-events:auto}
 :where(.treepad-tree) .node.editing > :is(.node-add,.node-controls,.node-add-sibling,.node-importance){display:none}
 :where(.treepad-tree) .stage.is-node-dragging .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance){opacity:0;pointer-events:none}
@@ -131,16 +136,19 @@
 :where(.treepad-tree) .root-tap-area{display:none}
 @media(pointer:coarse){
  :where(.treepad-tree) .root-tap-area{display:block;position:absolute;top:50%;left:50%;width:24px;height:28px;transform:translate(-50%,-50%) scale(var(--treepad-control-scale,1))}
- :where(.treepad-tree) .previewbody[data-root-only] .node[data-type="virtual"] > .node-add{width:var(--touch-node-control-size);height:var(--touch-node-control-size)}
 }
 :where(.treepad-tree) .touch-node-actions{position:absolute;inset:0;z-index:28;pointer-events:none}
 :where(.treepad-tree) .touch-node-actions[hidden],:where(.treepad-tree) .touch-node-actions [hidden]{display:none}
 :where(.treepad-tree) .touch-control-position{position:absolute;top:0;left:0;width:max-content}
 :where(.treepad-tree) .touch-node-actions .node-controls{pointer-events:auto}
-/* Move up and down follow the clipboard buttons, set apart by a thin line because they edit the order instead. */
+/* Move up and down follow the clipboard buttons, set apart by a thin line because they edit the order instead. The
+   buttons fill the toolbar's height, so the line runs from its inner top to its inner bottom (#267). */
 :where(.treepad-tree) .node-controls .node-move-up{position:relative;margin-left:5px}
-:where(.treepad-tree) .node-controls .node-move-up::before{content:"";position:absolute;left:-3px;top:25%;bottom:25%;width:1px;background:var(--outline)}
-:where(.treepad-tree) .touch-node-actions :is(.node-add,.node-add-sibling,.node-importance,.node-controls button){width:var(--touch-node-control-size);height:var(--touch-node-control-size);pointer-events:auto}
+:where(.treepad-tree) .node-controls .node-move-up::before{content:"";position:absolute;left:-3px;top:0;bottom:0;width:1px;background:var(--outline)}
+/* The line belongs to move up, so a move up that cannot move fades its icon instead of itself, and the line keeps one shade. */
+:where(.treepad-tree) .node-controls .node-move-up:is(:disabled,[aria-disabled=true]){opacity:1}
+:where(.treepad-tree) .node-controls .node-move-up:is(:disabled,[aria-disabled=true]) svg{opacity:.35}
+:where(.treepad-tree) .touch-node-actions :is(.node-add,.node-add-sibling,.node-importance,.node-controls button){pointer-events:auto}
 :where(.treepad-tree) .previewbody[data-input=touch] .node .label a{-webkit-touch-callout:none}
 :where(.treepad-tree) .mark-palette{
  --mark-swatch-size:28px;position:absolute;left:0;top:0;z-index:29;display:grid;

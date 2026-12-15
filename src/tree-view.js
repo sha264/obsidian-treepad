@@ -879,19 +879,24 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    }
    touchNodeActions.hidden = false;
 
-   const gap = 6;
+   // The same layout as the mouse's (tree.css, #267): the left and right buttons are joined to the sides of a box centered
+   // on the node, as wide as the node but at least the lower button and a pixel each side (on the node's transparent border
+   // when the node is the box); the lower button is joined to the node, and the toolbar keeps 4px above the node and the
+   // buttons beside it.
+   const gap = 4;
+   const border = touchNode.clientLeft * anchor.width / (touchNode.offsetWidth || 1);
    const left = anchor.left - bounds.left, top = anchor.top - bounds.top;
    const right = left + anchor.width, bottom = top + anchor.height;
    const centerX = left + anchor.width / 2, centerY = top + anchor.height / 2;
-   const size = touchControls.firstElementChild.offsetWidth;
+   const size = touchControls.firstElementChild.offsetWidth, reach = size / 2 + 1;
    const {offsetWidth: clipboardWidth, offsetHeight: clipboardHeight} = touchClipboard;
    const childY = centerY - size / 2;
    const positions = [
-    {element:touchChildAction, x:right + gap, y:childY},
-    {element:touchClipboard, x:centerX - clipboardWidth / 2, y:Math.min(top,childY) - gap - clipboardHeight}
+    {element:touchChildAction, x:Math.max(right - border, centerX + reach), y:childY},
+    {element:touchClipboard, x:centerX - clipboardWidth / 2, y:Math.min(top + border, childY) - gap - clipboardHeight}
    ];
-   if (touchSibling) positions.push({element:touchSiblingAction, x:centerX - size / 2, y:bottom + gap});
-   if (touchImportance) positions.push({element:touchImportanceAction, x:left - gap - size, y:childY});
+   if (touchSibling) positions.push({element:touchSiblingAction, x:centerX - size / 2, y:bottom - border});
+   if (touchImportance) positions.push({element:touchImportanceAction, x:Math.min(left + border, centerX - reach) - size, y:childY});
    for (const {element,x,y} of positions) {
     element.style.transform = `translate(${x}px,${y}px)`;
    }
