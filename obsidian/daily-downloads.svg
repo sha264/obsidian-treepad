@@ -8,24 +8,24 @@
     <path d="M84 129.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="129.00" dy=".35em" text-anchor="end">40</text>
     <path d="M84 85.50H856" fill="none" stroke="#d0d7de"/><text x="75" y="85.50" dy=".35em" text-anchor="end">60</text>
     <path d="M84 42.00H856" fill="none" stroke="#d0d7de"/><text x="75" y="42.00" dy=".35em" text-anchor="end">80</text>
-    <text x="116.17" y="242" text-anchor="middle">2026-12-03</text>
-    <text x="244.83" y="242" text-anchor="middle">2026-12-05</text>
-    <text x="373.50" y="242" text-anchor="middle">2026-12-07</text>
-    <text x="502.17" y="242" text-anchor="middle">2026-12-09</text>
-    <text x="630.83" y="242" text-anchor="middle">2026-12-11</text>
-    <text x="759.50" y="242" text-anchor="middle">2026-12-13</text>
-    <rect x="95.26" y="200.78" width="41.81" height="15.22" fill="#0969da"><title>2026-12-03 JST: 7</title></rect>
-    <rect x="159.59" y="57.22" width="41.81" height="158.78" fill="#0969da"><title>2026-12-04 JST: 73</title></rect>
-    <rect x="223.92" y="200.78" width="41.81" height="15.22" fill="#0969da"><title>2026-12-05 JST: 7</title></rect>
-    <rect x="288.26" y="161.63" width="41.81" height="54.37" fill="#0969da"><title>2026-12-06 JST: 25</title></rect>
-    <rect x="352.59" y="194.25" width="41.81" height="21.75" fill="#0969da"><title>2026-12-07 JST: 10</title></rect>
-    <rect x="416.92" y="185.55" width="41.81" height="30.45" fill="#0969da"><title>2026-12-08 JST: 14</title></rect>
-    <rect x="481.26" y="209.47" width="41.81" height="6.53" fill="#0969da"><title>2026-12-09 JST: 3</title></rect>
-    <rect x="545.59" y="174.68" width="41.81" height="41.32" fill="#0969da"><title>2026-12-10 JST: 19</title></rect>
-    <rect x="609.92" y="196.43" width="41.81" height="19.57" fill="#0969da"><title>2026-12-11 JST: 9</title></rect>
-    <rect x="674.26" y="176.85" width="41.81" height="39.15" fill="#0969da"><title>2026-12-12 JST: 18</title></rect>
-    <rect x="738.59" y="192.07" width="41.81" height="23.93" fill="#0969da"><title>2026-12-13 JST: 11</title></rect>
-    <rect x="802.92" y="181.20" width="41.81" height="34.80" fill="#0969da"><title>2026-12-14 JST: 16</title></rect>
+    <text x="113.69" y="242" text-anchor="middle">2026-12-03</text>
+    <text x="291.85" y="242" text-anchor="middle">2026-12-06</text>
+    <text x="470.00" y="242" text-anchor="middle">2026-12-09</text>
+    <text x="648.15" y="242" text-anchor="middle">2026-12-12</text>
+    <text x="826.31" y="242" text-anchor="middle">2026-12-15</text>
+    <rect x="94.39" y="200.78" width="38.60" height="15.22" fill="#0969da"><title>2026-12-03 JST: 7</title></rect>
+    <rect x="153.78" y="57.22" width="38.60" height="158.78" fill="#0969da"><title>2026-12-04 JST: 73</title></rect>
+    <rect x="213.16" y="200.78" width="38.60" height="15.22" fill="#0969da"><title>2026-12-05 JST: 7</title></rect>
+    <rect x="272.55" y="161.63" width="38.60" height="54.37" fill="#0969da"><title>2026-12-06 JST: 25</title></rect>
+    <rect x="331.93" y="194.25" width="38.60" height="21.75" fill="#0969da"><title>2026-12-07 JST: 10</title></rect>
+    <rect x="391.32" y="185.55" width="38.60" height="30.45" fill="#0969da"><title>2026-12-08 JST: 14</title></rect>
+    <rect x="450.70" y="209.47" width="38.60" height="6.53" fill="#0969da"><title>2026-12-09 JST: 3</title></rect>
+    <rect x="510.08" y="174.68" width="38.60" height="41.32" fill="#0969da"><title>2026-12-10 JST: 19</title></rect>
+    <rect x="569.47" y="196.43" width="38.60" height="19.57" fill="#0969da"><title>2026-12-11 JST: 9</title></rect>
+    <rect x="628.85" y="176.85" width="38.60" height="39.15" fill="#0969da"><title>2026-12-12 JST: 18</title></rect>
+    <rect x="688.24" y="192.07" width="38.60" height="23.93" fill="#0969da"><title>2026-12-13 JST: 11</title></rect>
+    <rect x="747.62" y="181.20" width="38.60" height="34.80" fill="#0969da"><title>2026-12-14 JST: 16</title></rect>
+    <rect x="807.01" y="189.90" width="38.60" height="26.10" fill="#0969da"><title>2026-12-15 JST: 12</title></rect>
     <text x="470" y="263" text-anchor="middle" fill="#57606a">JST</text>
   </g>
 </svg>
