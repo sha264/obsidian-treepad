@@ -43,6 +43,9 @@ function legacyRegExpPlugin() {
   };
 }
 
+/** MathJax's default font, which src/math-svg.js replaces with the TeX font, would add its own data to a bundle. */
+export const mathFontAlias = {'#default-font/svg/default.js': '@mathjax/mathjax-tex-font/mjs/svg/default.js'};
+
 /** Build options for the plugin. */
 export function pluginBuildOptions(root, outdir) {
   const source = join(root, 'obsidian');
@@ -51,6 +54,7 @@ export function pluginBuildOptions(root, outdir) {
     define: {TREEPAD_PDF_FONTS: JSON.stringify(pdfFontDigests(root))},
     entryPoints: {main: join(source, 'src/main.ts'), styles: join(source, 'styles.css')},
     bundle: true,
+    alias: mathFontAlias,
     external: ['obsidian', 'electron', '@codemirror/*', '@lezer/*'],
     format: 'cjs',
     platform: 'browser',

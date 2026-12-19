@@ -1,13 +1,17 @@
 import {isolateHistory, redo, undo} from '@codemirror/commands';
-import {Prec, RangeSet, StateEffect, StateField, type EditorState, type Transaction} from '@codemirror/state';
+import {Prec, RangeSet, StateEffect, StateField, type ChangeDesc, type EditorState, type Transaction} from '@codemirror/state';
 import {Decoration, EditorView, GutterMarker, gutterLineClass, keymap} from '@codemirror/view';
 import {
-  addIcon, App, editorInfoField, ItemView, MarkdownView, Menu, Modal, normalizePath, Notice, Platform, Plugin, PluginSettingTab, requestUrl, Setting, TFile, View,
+  addIcon, App, editorInfoField, ItemView, MarkdownView, Menu, Modal, normalizePath, Notice, Platform, Plugin, PluginSettingTab, requestUrl, Scope, Setting, TFile, View,
   type Editor, type ViewState, type ViewStateResult, type WorkspaceLeaf
 } from 'obsidian';
 import {documentFilename} from '../../src/document-download.js';
+import {canReadClipboard} from '../../src/subtree-clipboard.js';
 import {decodeMarkdown, prepareTreeEdit, type ParsedDocument, type TreeEdit} from '../../src/engine.js';
+import {diagrams} from '../../src/diagram.js';
+import {math} from '../../src/math.js';
 import {createTree, type TreeEditor} from '../../src/tree-view.js';
+import type {KeptText} from '../../src/tree-text-editor.js';
 import {linkOfElement, obsidianLinkTarget} from '../../src/links.js';
 import {createTreePdf} from '../../src/pdf-export.js';
 import {createTreePng} from '../../src/png-export.js';
@@ -122,6 +126,16 @@ class ExportConfirmModal extends Modal {
   }
 }
 
+/** The system clipboard's text, with the HTML that marks Treepad's own copies. Asks only once on iOS. */
+async function readClipboard() {
+  const items = await navigator.clipboard.read();
+  const read = async (type: string) => {
+    const item = items.find(each => each.types.includes(type));
+    return item ? (await item.getType(type)).text() : '';
+  };
+  return {text: await read('text/plain'), html: await read('text/html')};
+}
+
 class TreepadView extends ItemView {
   private tree: ReturnType<typeof createTree> | null = null;
   private file: TFile | null = null;
@@ -185,6 +199,11 @@ class TreepadView extends ItemView {
     this.status = panel.createDiv('treepad-plugin-status');
     this.status.setAttribute('role', 'status');
     this.status.hidden = true;
+    // Obsidian's hotkeys would take these keys of the tree (open a link in a new tab, rename the file) before it does.
+    // A key of the view's own scope that handles nothing goes on to the focused element.
+    this.scope = new Scope(this.app.scope);
+    this.scope.register(['Mod'], 'Enter', () => {});
+    this.scope.register([], 'F2', () => {});
     // The shared tree reads the note state through live getters.
     const adapter = Object.defineProperties({
       reveal: (from: number, to: number, focus?: boolean) => this.reveal({from, to}, Boolean(focus) && !phoneLayout()),
@@ -202,8 +221,8 @@ class TreepadView extends ItemView {
     this.tree = createTree(treeHost, adapter, {
       t, getLanguage: () => language, toast: (message: string) => this.showToast(message),
       compactTouchLayout: {get matches() { return phoneLayout(); }}, allowTouch: Platform.isMobile,
-      preserveHeadingOnCut: true, onAlignment: (align: boolean) => this.plugin.setAlignment(align),
-      obsidianSyntax: true, multicolorMarks: this.plugin.markPalette, openLink: (link: HTMLAnchorElement) => this.openLink(link),
+      preserveHeadingOnCut: true, readClipboard: canReadClipboard() ? readClipboard : null, onAlignment: (align: boolean) => this.plugin.setAlignment(align),
+      obsidianSyntax: true, multicolorMarks: this.plugin.markPalette, showBlocks: this.plugin.showBlocks, math, diagrams, documentKey: () => this.requestedFile?.path ?? '', keptText: this.plugin.keptText, openLink: (link: HTMLAnchorElement | SVGAElement) => this.openLink(link),
       onFinishEditing: (input: HTMLElement) => {
         if (!phoneLayout()) return true;
         // Keep the software keyboard closed instead of moving focus to the hidden note.
@@ -358,7 +377,7 @@ class TreepadView extends ItemView {
     if (this.readOnlyNotice) this.readOnlyNotice.hidden = !this.file || this.sourceEditor !== null;
   }
 
-  private openLink(link: HTMLAnchorElement) {
+  private openLink(link: HTMLAnchorElement | SVGAElement) {
     const {workspace} = this.app;
     const {tag} = link.dataset;
     const target = linkOfElement(link);
@@ -377,8 +396,8 @@ class TreepadView extends ItemView {
         .internalPlugins?.getPluginById('global-search');
       if (search?.enabled !== false && typeof search?.instance?.openGlobalSearch === 'function') search.instance.openGlobalSearch(`tag:${tag}`);
       else this.showToast(t('tagSearchUnavailable'));
-    } else if (target) {
-      window.open(link.href, '_blank', 'noopener,noreferrer');
+    } else if (target?.kind === 'external' && 'href' in target && typeof target.href === 'string') {
+      window.open(target.href, '_blank', 'noopener,noreferrer');
     }
   }
 
@@ -391,7 +410,8 @@ class TreepadView extends ItemView {
     view.dispatch({selection: {anchor: from}, effects: [markTreeLine.of(line), EditorView.scrollIntoView(line, {y: 'center'})]});
   }
 
-  onEditorUpdate(file: TFile, editor: Editor, text: string, selection: Range) {
+  onEditorUpdate(file: TFile, editor: Editor, text: string, selection: Range, changes: ChangeDesc) {
+    if (this.file === file && this.requestedFile === file && this.sourceEditor === editor && !changes.empty) this.tree?.trackChange(changes);
     if (this.publishing || !this.tree || this.file !== file || this.requestedFile !== file || this.sourceEditor !== editor) return;
     if (this.ownedRange && (this.text !== text || this.ownedRange.from !== selection.from || this.ownedRange.to !== selection.to)) {
       this.ownedRange = null;
@@ -490,6 +510,7 @@ class TreepadView extends ItemView {
 
   setAlignment(align: boolean) { this.tree?.setAlignment(align); }
   setMarkPalette(on: boolean) { this.tree?.setMulticolorMarks(on); }
+  setShowBlocks(on: boolean) { this.tree?.setShowBlocks(on); }
 
   private selectEditor(editor: Editor, range: Range, focus: boolean, own: boolean) {
     const from = editor.offsetToPos(range.from), to = editor.offsetToPos(range.to);
@@ -661,13 +682,19 @@ class TreepadView extends ItemView {
   private async writeExport(format: ExportFormat) {
     const file = this.file;
     if (!file || this.exporting) return;
-    const snapshot = this.tree?.measureExport();
-    if (!snapshot) return;
     this.exporting = true;
     try {
+      await this.tree?.drawn();
+      // Another note can be opened meanwhile: the tree then shows that one, which is not what was to be exported.
+      if (this.file !== file) {
+        this.showToast(t('exportDocumentChanged'));
+        return;
+      }
+      const snapshot = this.tree?.measureExport();
+      if (!snapshot) return;
       if (format === 'pdf' && !await this.plugin.hasPdfFonts()) this.showToast(t('pdfFontDownloading'));
       const result = format === 'pdf'
-        ? await createTreePdf(snapshot.layout, snapshot.bounds, {loadFont: name => this.plugin.readFont(name)})
+        ? await createTreePdf(snapshot.layout, snapshot.bounds, {loadFont: name => this.plugin.readFont(name), language})
         : await createTreePng(snapshot.layout, snapshot.bounds);
       const {content} = result;
       const bytes = await new Blob([content as BlobPart]).arrayBuffer();
@@ -699,13 +726,18 @@ export default class TreepadPlugin extends Plugin {
   alignByDepth = false;
   /** Whether the left button of a node opens the color palette instead of toggling the orange mark. */
   markPalette = false;
+  /** Text typed in the tree that could not be written to its note, which outlives the view. */
+  readonly keptText: KeptText[] = [];
+  /** Whether the tree shows the text between headings and list items too. On until it is turned off. */
+  showBlocks = true;
 
   async onload() {
     addIcon(ICON, ICON_SVG);
     const data: unknown = await this.loadData();
-    const saved = typeof data === 'object' && data !== null ? data as {alignByDepth?: unknown, markPalette?: unknown} : {};
+    const saved = typeof data === 'object' && data !== null ? data as {alignByDepth?: unknown, markPalette?: unknown, showBlocks?: unknown} : {};
     this.alignByDepth = saved.alignByDepth === true;
     this.markPalette = saved.markPalette === true;
+    this.showBlocks = saved.showBlocks !== false;
     this.addSettingTab(new TreepadSettingTab(this.app, this));
     this.registerView(VIEW_TYPE, leaf => new TreepadView(leaf, this));
     this.registerMarkdownPostProcessor((element, context) => {
@@ -736,7 +768,7 @@ export default class TreepadPlugin extends Plugin {
         if (!update.docChanged && !update.selectionSet) return;
         const info = update.state.field(editorInfoField, false);
         if (!info?.file || !info.editor || this.markdownView(info.file)?.editor !== info.editor) return;
-        for (const view of this.views()) view.onEditorUpdate(info.file, info.editor, update.state.doc.toString(), update.state.selection.main);
+        for (const view of this.views()) view.onEditorUpdate(info.file, info.editor, update.state.doc.toString(), update.state.selection.main, update.changes);
       }),
       Prec.highest(keymap.of(['Backspace', 'Delete'].map(key => ({
         key,
@@ -794,8 +826,14 @@ export default class TreepadPlugin extends Plugin {
     this.saveSettings();
   }
 
+  setShowBlocks(on: boolean) {
+    this.showBlocks = on;
+    for (const view of this.views()) view.setShowBlocks(on);
+    this.saveSettings();
+  }
+
   private saveSettings() {
-    void this.saveData({alignByDepth: this.alignByDepth, markPalette: this.markPalette})
+    void this.saveData({alignByDepth: this.alignByDepth, markPalette: this.markPalette, showBlocks: this.showBlocks})
       .catch(() => new Notice(t('editFailed')));
   }
 
@@ -806,9 +844,13 @@ export default class TreepadPlugin extends Plugin {
     return normalizePath(`${this.manifest.dir ?? ''}/fonts/${name}.ttf.gz`);
   }
 
-  /** Whether the Japanese PDF font is already in the plugin folder, so a PDF export needs no download. */
+  /** Check the default text font and the current locale’s preferred CJK font before confirming export. */
   async hasPdfFonts() {
-    return this.app.vault.adapter.exists(this.fontPath('NotoSansJP-Regular'));
+    const names = ['NotoSansJP-Regular'];
+    if (language === 'zh-Hans') names.push('NotoSansSC-Regular');
+    if (language === 'zh-Hant') names.push('NotoSansTC-Regular');
+    const present = await Promise.all(names.map(name => this.app.vault.adapter.exists(this.fontPath(name))));
+    return present.every(Boolean);
   }
 
   /**
@@ -1091,6 +1133,10 @@ class TreepadSettingTab extends PluginSettingTab {
 
   display() {
     this.containerEl.empty();
+    new Setting(this.containerEl)
+      .setName(t('showBlocks'))
+      .setDesc(t('showBlocksDescription'))
+      .addToggle(toggle => toggle.setValue(this.plugin.showBlocks).onChange(on => this.plugin.setShowBlocks(on)));
     new Setting(this.containerEl)
       .setName(t('multicolorMarks'))
       .setDesc(t('multicolorMarksDescription'))

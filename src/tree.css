@@ -51,29 +51,115 @@
 :where(.treepad-tree) .node .label{display:block;max-width:230px;white-space:normal;overflow-wrap:anywhere;word-break:normal;flex:0 1 auto}
 :where(.treepad-tree) .node .label.has-task{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:.35em}
 :where(.treepad-tree) .node .label[hidden]{display:none}
+/* The text of a node where the tree shows blocks (docs/SPEC.md#本文のブロック), all of it: a block's, or what goes on from the
+   title of a heading or an item. A table, code or quote is up to --body-width wide, and wider only where its content
+   does not fit in it (min-content: a table of many columns). */
+:where(.treepad-tree) .node{--body-width:360px;--body-ink:63%;--body-fill:var(--chrome)}
+/* An export fills every node, so the boxes in it are white. */
+:where(.treepad-tree) .stage.is-exporting .node{--body-fill:#fff}
+:where(.treepad-tree) .node.has-body{flex-direction:column;max-width:none}
+:where(.treepad-tree) .node-body{display:block;max-width:230px;font-weight:400;overflow-wrap:anywhere}
+:where(.treepad-tree) .node-body[data-kind=paragraph]{white-space:pre-line}
+:where(.treepad-tree) .node-body:not([data-kind=paragraph]){min-width:min-content;max-width:var(--body-width)}
+/* Text that goes on from a title: small and pale, yet with a contrast of 4.5:1, which takes more ink on a mark color. */
+:where(.treepad-tree) .node-body.has-title{color:var(--muted);color:color-mix(in srgb,var(--ink) var(--body-ink),transparent);font-size:.75em}
+:where(.treepad-tree) .node[data-mark]{--body-ink:70%}
+:where(.treepad-tree) .node .label.has-task:not([hidden]) ~ .node-body{padding-left:calc(1.35em / .75)}
+:where(.treepad-tree) .node-body :is(.tp-paragraph,.tp-heading,th,td){white-space:pre-line}
+:where(.treepad-tree) .node-body :is(.tp-paragraph,.tp-heading,.tp-list,.tp-code,.tp-quote,.tp-table,.tp-rule) + *{margin-top:4px}
+:where(.treepad-tree) .node-body .tp-heading{font-weight:700}
+:where(.treepad-tree) .node-body .tp-quote{margin:0;padding:0 0 0 8px;border:0;border-left:3px solid var(--outline)}
+:where(.treepad-tree) .node-body .tp-item{display:grid;grid-template-columns:auto 1fr;column-gap:.4em}
+:where(.treepad-tree) .node-body .tp-marker{font-variant-numeric:tabular-nums}
+:where(.treepad-tree) .node-body .tp-rule{height:1px;margin:6px 0;background:var(--outline)}
+:where(.treepad-tree) .node-body .tp-code{margin:0;padding:5px 7px;border-radius:4px;background:var(--body-fill);font-size:12px;line-height:1.45;white-space:pre-wrap;tab-size:4}
+:where(.treepad-tree) .node .node-body .tp-code code{padding:0;background:transparent;font-size:inherit;color:inherit}
+:where(.treepad-tree) .node-body .tp-table{width:auto;margin:0;border-collapse:collapse;font-size:12px;line-height:1.45}
+:where(.treepad-tree) .node-body :is(th,td){min-width:calc(min(var(--cell-text),8ch) + 13px);padding:2px 6px;border:1px solid var(--outline);font-weight:400;vertical-align:top}
+:where(.treepad-tree) .node-body th{font-weight:650;background:var(--body-fill)}
 :where(.treepad-tree) .node .node-task{
  font:inherit;width:1em;height:1em;align-self:start;margin:calc((1lh - 1em) / 2) 0 0;
  accent-color:var(--accent);cursor:pointer;
 }
+/* A formula is as wide as it needs to be, and so is its node. MathJax's own styles that its SVG needs follow. */
+:where(.treepad-tree) .node.has-math{max-width:none}
+:where(.treepad-tree) .node.has-math :is(.label,.node-body){min-width:min-content}
+:where(.treepad-tree) .tp-math{display:inline-block;line-height:0;white-space:nowrap}
+:where(.treepad-tree) .tp-math[data-math=display]{display:block}
+/* Over the styles for formulas in notes, which Obsidian adds once a note has one. */
+:where(.treepad-tree) .tp-math.tp-math mjx-container[jax]{display:inline-block;width:auto;margin:0;padding:0;direction:ltr;text-align:left}
+:where(.treepad-tree) .tp-math svg{display:inline;overflow:visible}
+:where(.treepad-tree) .tp-math svg svg{overflow:hidden}
+:where(.treepad-tree) .tp-math :is(line[data-line],rect[data-frame]){stroke-width:70px;fill:none}
+:where(.treepad-tree) .tp-math .mjx-dashed{stroke-dasharray:140}
+:where(.treepad-tree) .tp-math .mjx-dotted{stroke-linecap:round;stroke-dasharray:0,140}
+:where(.treepad-tree) .tp-math g[data-mml-node=mtable] > g > svg{overflow:visible}
+/* A diagram in its natural size, in a box like that of code; its colors are mixed from those of the tree, also in an export. */
+:where(.treepad-tree) .node-body:has(.tp-diagram){max-width:none}
+:where(.treepad-tree) .tp-diagram{
+ width:max-content;padding:4px;border-radius:4px;background:var(--surface);line-height:0;
+ --pele-bg:var(--surface);--pele-fg:var(--ink);--pele-line:var(--ink);--pele-accent:var(--accent);
+ --pele-muted:color-mix(in srgb,var(--ink) 64%,var(--surface));--pele-surface:color-mix(in srgb,var(--ink) 5%,var(--surface));
+ --pele-surface-alt:color-mix(in srgb,var(--ink) 11%,var(--surface));--pele-border:color-mix(in srgb,var(--ink) 52%,var(--surface));
+}
+:where(.treepad-tree) .tp-diagram svg{display:block;max-width:none}
+:where(.treepad-tree) .tp-diagram-link text{text-decoration:underline;text-underline-offset:2px}
+:where(.treepad-tree) .tp-diagram-link:focus-visible,:where(.treepad-tree) [data-diagram-link-menu]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+:where(.treepad-tree) [data-diagram-link-menu]{cursor:pointer}
+:where(.treepad-tree) [data-diagram-link-menu] text{text-decoration:underline dotted;text-underline-offset:2px}
+:where(.treepad-tree) .diagram-link-menu{position:absolute;inset:0 auto auto 0;z-index:17;display:flex;flex-direction:column;min-width:112px;max-width:min(280px,calc(100% - 12px));max-height:min(240px,calc(100% - 12px));overflow:auto;touch-action:pan-y;padding:4px;background:var(--surface);border:1px solid var(--outline);border-radius:var(--radius-control);box-shadow:var(--shadow-popover)}
+:where(.treepad-tree) .diagram-link-menu[hidden]{display:none}
+:where(.treepad-tree) .diagram-link-menu a{display:block;padding:8px 10px;color:var(--text);border-radius:var(--radius-small);font-size:13px;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:2px}
+@media(pointer:coarse){:where(.treepad-tree) .diagram-link-menu a{display:flex;align-items:center;min-height:44px}}
+:where(.treepad-tree) .diagram-link-menu a:hover,:where(.treepad-tree) .diagram-link-menu a:focus-visible{background:var(--hover)}
 /* Render inline Markdown without changing the underlying source. */
-:where(.treepad-tree) .node .label strong{font-weight:750}
-:where(.treepad-tree) .node .label em{font-style:italic;font-synthesis:style}
-:where(.treepad-tree) .node .label del{text-decoration:line-through}
-:where(.treepad-tree) .node .label a{color:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+:where(.treepad-tree) .node :is(.label,.node-body) strong{font-weight:750}
+:where(.treepad-tree) .node :is(.label,.node-body) em{font-style:italic;font-synthesis:style}
+:where(.treepad-tree) .node :is(.label,.node-body) del{text-decoration:line-through}
+:where(.treepad-tree) .node :is(.label,.node-body) a{color:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 @media(hover:hover){
  :where(.treepad-tree) .zoomlabel:hover{background:var(--hover)}
  :where(.treepad-tree) .tree-alignment:hover{background:var(--chrome)}
  :where(.treepad-tree) .previewbody:not([data-input=touch]) .node:hover:not([data-type=virtual],.selected,.selected-descendant,[data-important],.editing){background:var(--hover)}
- :where(.treepad-tree) .node .label a:hover{background:var(--selection)}
+ :where(.treepad-tree) .node :is(.label,.node-body) a:hover{background:var(--selection)}
 }
-:where(.treepad-tree) .node .label a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-:where(.treepad-tree) .node .label code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em;background:var(--surface);border-radius:3px;padding:1px 3px;white-space:pre-wrap;overflow-wrap:anywhere}
+:where(.treepad-tree) .node :is(.label,.node-body) a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+:where(.treepad-tree) .node :is(.label,.node-body) code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em;background:var(--surface);border-radius:3px;padding:1px 3px;white-space:pre-wrap;overflow-wrap:anywhere}
 :where(.treepad-tree) .node-edit{display:block;width:100%;margin:0;padding:0;background:transparent;color:var(--ink);border:0;border-radius:4px;font:inherit;outline:0;box-shadow:none;appearance:none;resize:none;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 :where(.treepad-tree) .node-edit-wrap{--node-edit-text-scale:1;position:relative;flex:none;transform-origin:top left}
+:where(.treepad-tree) .node-edit-label{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
 :where(.treepad-tree) .node-edit-measure{position:absolute;width:max-content;max-width:calc(230px / var(--node-edit-text-scale));overflow:hidden;visibility:hidden;white-space:pre}
 :where(.treepad-tree) .node-edit-wrap[data-touch]{font-size:16px;transform:scale(var(--node-edit-enlargement,1))}
 :where(.treepad-tree) .node-edit-wrap[data-touch] .node-edit{position:absolute;inset:0 auto auto 0;width:calc(100% / var(--node-edit-text-scale));transform:scale(var(--node-edit-text-scale));transform-origin:top left}
 :where(.treepad-tree) .node-edit-wrap[data-in-place]{position:absolute;transform:scale(calc(var(--treepad-edit-field-scale,1) * var(--node-edit-enlargement,1)))}
+/* The field for the text of a node, over the tree in the size of the screen (tree-text-editor.js). */
+:where(.treepad-tree) .text-editor{
+ position:absolute;left:0;top:0;z-index:40;box-sizing:border-box;display:flex;flex-direction:column;
+ background:var(--surface);color:var(--ink);border:1px solid var(--focus);border-radius:6px;box-shadow:var(--shadow-popover);font-size:13px;line-height:1.48;cursor:auto;
+}
+:where(.treepad-tree) .text-editor .text-editor-input{
+ display:block;box-sizing:border-box;width:100%;min-height:0;margin:0;padding:6px 8px;border:0;border-radius:6px;outline:0;box-shadow:none;appearance:none;resize:none;
+ background:transparent;color:inherit;font:inherit;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain;user-select:text;tab-size:4;
+}
+:where(.treepad-tree) .text-editor:not([data-kind=paragraph],[data-kind=quote],[data-kind=heading],[data-kind=footnote]) :is(.text-editor-input,.text-editor-latest){font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+/* iOS zooms the page into a field whose text is smaller. */
+:where(.treepad-tree) .previewbody[data-input=touch] .text-editor .text-editor-input{font-size:16px}
+:where(.treepad-tree) .text-editor-note:not([hidden]){display:flex;flex-direction:column;overflow:auto}
+:where(.treepad-tree) .text-editor-message{flex:1 1 auto;min-height:18px;overflow:auto}
+:where(.treepad-tree) .text-editor-note{box-sizing:border-box;flex:none;padding:6px 8px 8px;border-top:1px solid var(--outline);font-size:12px}
+:where(.treepad-tree) .text-editor-note p{margin:0}
+:where(.treepad-tree) .text-editor-latest{margin:4px 0 0;padding:4px 6px;overflow:auto;border-radius:4px;background:var(--chrome);color:inherit;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+:where(.treepad-tree) .text-actions{display:flex;flex-wrap:wrap;gap:6px}
+:where(.treepad-tree) .text-editor-note .text-actions{flex:none;margin-top:6px}
+:where(.treepad-tree) .text-action{height:auto;min-height:28px;padding:3px 9px;border:1px solid var(--outline);border-radius:var(--radius-small);background:var(--surface);box-shadow:none;color:var(--ink);font-size:12px;cursor:pointer}
+:where(.treepad-tree) .text-action:hover{background:var(--hover)}
+:where(.treepad-tree) .previewbody[data-input=touch] .text-action{min-height:36px}
+:where(.treepad-tree) .kept-text{
+ position:absolute;left:50%;bottom:12px;z-index:41;transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:calc(100% - 16px);
+ display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 10px;border:1px solid var(--outline);border-radius:8px;
+ background:var(--surface);color:var(--ink);box-shadow:var(--shadow-popover);font-size:12px;cursor:auto;
+}
+:where(.treepad-tree) .kept-text[hidden]{display:none}
 /* Reserve the usual label height while the draft's input can grow over the tree. */
 :where(.treepad-tree) .previewbody[data-input=touch] .node[data-type="draft"] .label{min-height:1lh}
 :where(.treepad-tree) .node-edit-wrap:is([data-new-node],[data-in-place]){position:absolute;inset:var(--node-pad-block) auto auto var(--node-pad-inline)}
@@ -155,7 +241,7 @@
 :where(.treepad-tree) .node-controls .node-move-up:is(:disabled,[aria-disabled=true]){opacity:1}
 :where(.treepad-tree) .node-controls .node-move-up:is(:disabled,[aria-disabled=true]) svg{opacity:.35}
 :where(.treepad-tree) .touch-node-actions :is(.node-add,.node-add-sibling,.node-importance,.node-controls button){pointer-events:auto}
-:where(.treepad-tree) .previewbody[data-input=touch] .node .label a{-webkit-touch-callout:none}
+:where(.treepad-tree) .previewbody[data-input=touch] .node :is(.label,.node-body) a{-webkit-touch-callout:none}
 :where(.treepad-tree) .mark-palette{
  --mark-swatch-size:28px;position:absolute;left:0;top:0;z-index:29;display:grid;
  grid-template-columns:repeat(4,var(--mark-swatch-size));gap:6px;padding:8px;

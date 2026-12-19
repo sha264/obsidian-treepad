@@ -4,6 +4,11 @@ const PIXELS_PER_LAYOUT_PIXEL = 2;
 const MAX_IMAGE_EDGE = 4096;
 
 function drawLabel(context, line) {
+  context.save();
+  if (line.turn) {
+    context.translate(line.turn.x, line.turn.y);
+    context.rotate(line.turn.angle);
+  }
   const width = line.right - line.left;
   if (line.background) {
     context.fillStyle = line.background;
@@ -15,6 +20,7 @@ function drawLabel(context, line) {
 
   if (line.underline) context.fillRect(line.left, line.baseline + 2, width, 1);
   if (line.strike) context.fillRect(line.left, line.baseline - line.size * .3, width, 1);
+  context.restore();
 }
 
 function drawTask(context, task) {
@@ -33,6 +39,32 @@ function drawTask(context, task) {
     context.lineCap = 'round';
     context.lineJoin = 'round';
     context.stroke(new Path2D(check.path));
+  }
+  context.restore();
+}
+
+/** A path of a formula or diagram (measureDrawings in tree-export-layout.js). */
+function drawPath(context, {d, matrix, fill, fillOpacity, stroke, strokeOpacity, width, dash, round, clip}) {
+  context.save();
+  if (clip) {
+    context.beginPath();
+    context.rect(clip.x, clip.y, clip.w, clip.h);
+    context.clip();
+  }
+  context.transform(...matrix);
+  const path = new Path2D(d);
+  if (fill) {
+    context.globalAlpha = fillOpacity;
+    context.fillStyle = fill;
+    context.fill(path);
+  }
+  if (stroke) {
+    context.globalAlpha = strokeOpacity;
+    context.strokeStyle = stroke;
+    context.lineWidth = width;
+    context.lineCap = round ? 'round' : 'butt';
+    context.setLineDash(dash);
+    context.stroke(path);
   }
   context.restore();
 }
@@ -63,7 +95,12 @@ export async function createTreePng({wires, boxes}, {width, height}) {
     context.beginPath();
     context.roundRect(box.x, box.y, box.w, box.h, box.radius);
     context.fill();
-    if (box.task) drawTask(context, box.task);
+    for (const shape of box.shapes) {
+      context.fillStyle = shape.color;
+      context.fillRect(shape.x, shape.y, shape.w, shape.h);
+    }
+    for (const task of box.tasks) drawTask(context, task);
+    for (const path of box.paths) drawPath(context, path);
     for (const line of box.lines) drawLabel(context, line);
   }
 

@@ -1,3 +1,5 @@
+import {diagramControl} from './diagram-links.js';
+
 const MIN_SCALE = .15;
 const MAX_SCALE = 2.5;
 const FIT_CONTROL_SPACE = 52;
@@ -216,7 +218,7 @@ export function attachDesktopTreeInput(viewport, camera, {basicTouch = false, si
 
   viewport.addEventListener('pointerdown', event => {
     if ((!basicTouch && event.pointerType === 'touch') || event.button !== 0 ||
-        event.target.closest('button,label,.node,.touch-node-actions,.mark-palette')) return;
+        event.target.closest('button,label,.node,.touch-node-actions,.mark-palette,.diagram-link-menu,.text-editor,.kept-text')) return;
     pan = {id: event.pointerId, ...point(event)};
     viewport.setPointerCapture(event.pointerId);
     viewport.classList.add('panning');
@@ -272,7 +274,7 @@ export function attachTouchTreeInput(viewport, camera, {onTap, onDoubleTap, onMo
       const button = event.target.closest('button');
       press = {button, accepted: !button || acceptButtonPress(button), handled: false};
     }
-    if (!touches.size && event.target.closest('button,input,textarea,.previewtools,.touch-node-actions,.mark-palette')) {
+    if (!touches.size && event.target.closest('button,input,textarea,.previewtools,.touch-node-actions,.mark-palette,.diagram-link-menu,.text-editor,.kept-text')) {
       lastTap = undefined;
       return;
     }
@@ -328,9 +330,13 @@ export function attachTouchTreeInput(viewport, camera, {onTap, onDoubleTap, onMo
       if (press) press.handled = true;
       const node = tapTarget.closest('.node');
       const held = event.timeStamp - tapTime >= 500;
-      if (!held && node && lastTap?.node === node && event.timeStamp - lastTap.time <= 330) {
+      if (tapTarget.closest(diagramControl)) {
+        // A diagram link is independent of the containing Treepad node's double-tap-to-edit gesture.
         lastTap = undefined;
-        onDoubleTap(node);
+        onTap(tapTarget, held);
+      } else if (!held && node && lastTap?.node === node && event.timeStamp - lastTap.time <= 330) {
+        lastTap = undefined;
+        onDoubleTap(node, tapTarget);
       } else {
         lastTap = node && !held ? {node, time: event.timeStamp} : undefined;
         onTap(tapTarget, held);

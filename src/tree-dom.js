@@ -1,4 +1,4 @@
-import {parseInline} from './engine.js';
+import {parseBlocks, parseInline} from './engine.js';
 import {treeWirePath} from './tree-layout.js';
 import {markdownLink, obsidianTagSource, wikiLink, wikiLinkAt, wikiLinkName} from './links.js';
 
@@ -107,29 +107,90 @@ function appendObsidianText(document, parent, text, tags, tokens) {
       parent.appendChild(link);
       continue;
     }
-    const name = wikiLinkName(token.target, token.alias);
-    const link = token.embed ? null : wikiLink(token.target);
+    // In a table the `|` of a wikilink is written `\\|`; the backslash is not part of its target.
+    const target = token.alias === undefined ? token.target : token.target.replace(/\\$/, '');
+    const name = wikiLinkName(target, token.alias);
+    const link = token.embed ? null : wikiLink(target);
     if (!link) {
       // Like images, embeds show their name instead of the embedded content.
       parent.appendChild(document.createTextNode(name));
       continue;
     }
-    const element = linkElement(document, link, 'wiki', token.target.trim());
+    const element = linkElement(document, link, 'wiki', target.trim());
     element.textContent = name;
     parent.appendChild(element);
   }
   parent.appendChild(document.createTextNode(text.slice(index)));
 }
 
-/**
- * @param {Document} document @param {string} raw @param {() => Node} missingImage @param {boolean} showLiteral
- * @param {{obsidianSyntax?: boolean, definitions?: import('./engine.js').LinkDefinitions|null}} [options]
+/** @typedef {{ready: boolean, load: () => Promise<unknown>, render: (tex: string, display: boolean) => Element | null}} MathRenderer
+ * Draws formulas, once it has loaded; null for TeX it cannot read. */
+/** @typedef {{ready: boolean, load: () => Promise<unknown>, render: (source: string, font: string) => Element | null}} DiagramRenderer
+ * Draws Mermaid diagrams with text in a font family, once it has loaded; null for a source it cannot read. */
+/** @typedef {{obsidianSyntax?: boolean, definitions?: import('./engine.js').LinkDefinitions|null, lines?: boolean, math?: MathRenderer|null, diagrams?: DiagramRenderer|null, font?: string}} LabelOptions
  * `obsidianSyntax` renders tags too, for the Obsidian plugin. `definitions`, the document's link reference
- * definitions, make references (`[text][id]`) links.
- */
-export function renderTreeLabel(document, raw, missingImage, showLiteral = false, {obsidianSyntax = false, definitions = null} = {}) {
-  const fragment = document.createDocumentFragment();
+ * definitions, make references (`[text][id]`) links. `lines` is for the text of blocks: its line breaks stay (shown with
+ * `white-space: pre-line`), footnote references are shown as they are written, and comments are left out. `math` draws
+ * formulas; without it they are text as it is written. `diagrams` draws Mermaid code in the font family `font`; without it, it is code. */
 
+/** The Markdown of a formula. */
+const mathSource = ({type, value, display}) => type === 'math' ? `$$\n${value}\n$$` : display ? `$$${value}$$` : `$${value}$`;
+
+/**
+ * A formula, or its source as code while the renderer loads (`data-math="pending"`) and when it cannot be drawn.
+ * @param {Document} document @param {any} part @param {MathRenderer} math
+ */
+function mathElement(document, part, math) {
+  const block = part.type === 'math';
+  const drawn = math.ready ? math.render(part.value, block || part.display) : null;
+  if (drawn) {
+    const element = document.createElement('span');
+    element.className = 'tp-math';
+    element.dataset.math = block || part.display ? 'display' : 'inline';
+    element.setAttribute('role', 'img');
+    element.setAttribute('aria-label', part.value);
+    drawn.setAttribute('aria-hidden', 'true');
+    element.append(drawn);
+    return element;
+  }
+  let element;
+  if (block) element = codeElement(document, mathSource(part));
+  else {
+    element = document.createElement('code');
+    element.textContent = mathSource(part);
+  }
+  element.dataset.math = math.ready ? 'source' : 'pending';
+  return element;
+}
+
+/** The text of a code block in a box. */
+function codeElement(document, value) {
+  const element = document.createElement('pre');
+  element.className = 'tp-code';
+  element.appendChild(document.createElement('code')).textContent = value;
+  return element;
+}
+
+/**
+ * A Mermaid diagram, or its source as code while the renderer loads (`data-diagram="pending"`) and when it cannot be drawn.
+ * @param {Document} document @param {string} source @param {DiagramRenderer} diagrams @param {string} font
+ */
+function diagramElement(document, source, diagrams, font) {
+  const drawn = diagrams.ready ? diagrams.render(source, font) : null;
+  const element = drawn ? document.createElement('div') : codeElement(document, source);
+  if (drawn) {
+    element.className = 'tp-diagram';
+    element.append(drawn);
+  }
+  element.dataset.diagram = drawn ? 'drawn' : diagrams.ready ? 'source' : 'pending';
+  return element;
+}
+
+/**
+ * Inline Markdown as DOM nodes. `parse` reads the source; the returned `append` adds inline parts of `parts`.
+ * @param {(raw: string) => any[]} parse @param {LabelOptions} options
+ */
+function inlineRenderer(document, raw, parse, missingImage, showLiteral, {obsidianSyntax = false, definitions = null, lines = false, math = null}) {
   // `inLink`: inside a link, where another link cannot nest; its wikilinks stay text.
   function append(parent, parts, inLink = false) {
     for (const part of parts ?? []) {
@@ -145,8 +206,14 @@ export function renderTreeLabel(document, raw, missingImage, showLiteral = false
         parent.appendChild(link);
       } else if (part.type === 'image' || part.type === 'imageReference') {
         parent.appendChild(part.alt ? document.createTextNode(part.alt) : missingImage());
+      } else if (part.type === 'inlineMath') {
+        parent.appendChild(math ? mathElement(document, part, math) : document.createTextNode(mathSource(part)));
       } else if (part.type === 'break') {
-        parent.appendChild(document.createTextNode(' '));
+        parent.appendChild(document.createTextNode(lines ? '\n' : ' '));
+      } else if (lines && part.type === 'footnoteReference') {
+        parent.appendChild(document.createTextNode(`[^${part.label ?? part.identifier}]`));
+      } else if (lines && part.type === 'html' && part.value.startsWith('<!--')) {
+        continue;
       } else if (part.children) {
         append(parent, part.children, inLink);
       } else if (part.type === 'text' && !inLink) {
@@ -158,13 +225,101 @@ export function renderTreeLabel(document, raw, missingImage, showLiteral = false
   }
 
   const destination = part => part.type === 'link' ? part.url : definitions?.urls.get(part.identifier);
-  // The label is parsed again with each wikilink as one character, so Markdown inside it (`*alias*`) stays its text.
-  const tokens = wikiTokens(raw, parseInline(raw, definitions));
+  // The source is parsed again with each wikilink as one character, so Markdown inside it (`*alias*`) stays its text.
+  const parsed = parse(raw);
+  const tokens = wikiTokens(raw, parsed);
   let marked = raw;
   for (let index = tokens.length - 1; index >= 0; index--) {
     marked = marked.slice(0, tokens[index].from) + String.fromCodePoint(tokenBase + index) + marked.slice(tokens[index].to);
   }
-  append(fragment, tokens.length ? parseInline(marked, definitions) : parseInline(raw, definitions));
+  return {parts: tokens.length ? parse(marked) : parsed, append};
+}
+
+/**
+ * @param {Document} document @param {string} raw @param {() => Node} missingImage @param {boolean} showLiteral
+ * @param {LabelOptions} [options]
+ */
+export function renderTreeLabel(document, raw, missingImage, showLiteral = false, options = {}) {
+  const fragment = document.createDocumentFragment();
+  const {parts, append} = inlineRenderer(document, raw, source => parseInline(source, options.definitions), missingImage, showLiteral, options);
+  append(fragment, parts);
+  return fragment;
+}
+
+/**
+ * A block other than a paragraph (a quote, table, code, footnote, or a heading in a list item) as a Markdown preview
+ * of its own Markdown (docs/SPEC.md#本文のブロック). What a preview draws without text is drawn so that an export can
+ * measure it (tree-export-layout.js): list markers are text, and boxes are backgrounds and borders.
+ * @param {Document} document @param {string} raw @param {() => Node} missingImage @param {LabelOptions} [options]
+ */
+export function renderTreeBlock(document, raw, missingImage, options = {}) {
+  const fragment = document.createDocumentFragment();
+  const {parts, append} = inlineRenderer(document, raw, source => parseBlocks(source, options.definitions), missingImage, true, {...options, lines: true});
+  const create = (parent, tag, className) => {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    parent.appendChild(element);
+    return element;
+  };
+
+  function appendBlocks(parent, blocks) {
+    for (const block of blocks) {
+      if (block.type === 'paragraph') append(create(parent, 'div', 'tp-paragraph'), block.children);
+      else if (block.type === 'heading') append(create(parent, 'div', 'tp-heading'), block.children);
+      else if (block.type === 'code') {
+        const diagram = options.diagrams && block.lang?.toLowerCase() === 'mermaid';
+        parent.appendChild(diagram ? diagramElement(document, block.value, options.diagrams, options.font ?? 'sans-serif') : codeElement(document, block.value));
+      }
+      else if (block.type === 'math') parent.appendChild(options.math ? mathElement(document, block, options.math) : document.createTextNode(mathSource(block)));
+      else if (block.type === 'blockquote') appendBlocks(create(parent, 'blockquote', 'tp-quote'), block.children);
+      else if (block.type === 'thematicBreak') create(parent, 'div', 'tp-rule');
+      else if (block.type === 'list') appendList(parent, block);
+      else if (block.type === 'table') appendTable(parent, block);
+      else if (block.type === 'footnoteDefinition') {
+        const item = create(parent, 'div', 'tp-item');
+        create(item, 'span', 'tp-marker').textContent = `[^${block.label ?? block.identifier}]`;
+        appendBlocks(create(item, 'div'), block.children);
+      }
+    }
+  }
+
+  function appendList(parent, list) {
+    const element = create(parent, 'div', 'tp-list');
+    element.setAttribute('role', 'list');
+    list.children.forEach((item, index) => {
+      const row = create(element, 'div', 'tp-item');
+      row.setAttribute('role', 'listitem');
+      const marker = create(row, 'span', 'tp-marker');
+      if (typeof item.checked === 'boolean') {
+        const checkbox = /** @type {HTMLInputElement} */ (create(marker, 'input', 'node-task'));
+        checkbox.type = 'checkbox';
+        checkbox.checked = item.checked;
+        checkbox.disabled = true;
+        checkbox.tabIndex = -1;
+      } else marker.textContent = list.ordered ? `${(list.start ?? 1) + index}.` : '•';
+      appendBlocks(create(row, 'div'), item.children);
+    });
+  }
+
+  function appendTable(parent, table) {
+    const body = create(create(parent, 'table', 'tp-table'), 'tbody');
+    const widths = [];
+    table.children.forEach((row, index) => {
+      const line = create(body, 'tr');
+      // A row can have fewer cells than the header.
+      for (let column = 0; column < Math.max(row.children.length, table.align?.length ?? 0); column++) {
+        const cell = create(line, index ? 'td' : 'th');
+        cell.style.textAlign = table.align?.[column] ?? 'left';
+        append(cell, row.children[column]?.children);
+        // In characters of half width. A column gets narrower than its text only down to a readable width (tree.css).
+        widths[column] = Math.max(widths[column] ?? 1, [...cell.textContent].reduce((sum, char) => sum + (char > '\u2e7f' ? 2 : 1), 0));
+      }
+    });
+    // The header's cells hold for their whole columns.
+    Array.from(body.firstElementChild?.children ?? [], (cell, column) => /** @type {HTMLElement} */ (cell).style.setProperty('--cell-text', `${widths[column]}ch`));
+  }
+
+  appendBlocks(fragment, parts);
   return fragment;
 }
 

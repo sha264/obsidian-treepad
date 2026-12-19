@@ -53,6 +53,10 @@ async function readLicense(directory,license,manifest){
   if(license==='Apache-2.0'&&manifest.repository?.url==='git+https://github.com/firebase/firebase-js-sdk.git'){
     return readFile(new URL('../assets/licenses/firebase-js-sdk.txt',import.meta.url),'utf8');
   }
+  // MathJax's font packages omit the license; they are of the same project and license as MathJax itself.
+  if(license==='Apache-2.0'&&manifest.name.startsWith('@mathjax/')){
+    return readFile(join(directory,'..','src','LICENSE'),'utf8');
+  }
   if(license==='MIT'){
     const readmeFile=files.find(file=>/^readme(?:\..+)?$/i.test(file));
     const readme=readmeFile?await readFile(join(directory,readmeFile),'utf8'):'';
@@ -93,7 +97,7 @@ export async function thirdPartyNotices(root,inputs){
 
 export async function browserNotices(root, inputs) {
   const packageNotices = await thirdPartyNotices(root, inputs);
-  const fontNotices = await Promise.all(['NotoSansJP', 'NotoEmoji'].map(async font => {
+  const fontNotices = await Promise.all(['NotoSansJP', 'NotoSansSC', 'NotoSansTC', 'NotoEmoji'].map(async font => {
     const license = await readFile(join(root, 'assets', 'pdf-fonts', `${font}-OFL.txt`), 'utf8');
     const separator = '='.repeat(72);
     return `${separator}\n${font} (static Regular instance)\nLicense: OFL-1.1\n${separator}\n${license.trim()}\n`;

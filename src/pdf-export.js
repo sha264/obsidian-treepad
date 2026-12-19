@@ -1,7 +1,7 @@
 import fontkit from '@pdf-lib/fontkit';
 import {
-  LineCapStyle, PageSizes, PDFDocument, PDFHexString, TextRenderingMode, beginText, endText, popGraphicsState,
-  pushGraphicsState, rgb, setFillingColor, setFontAndSize, setLineWidth,
+  LineCapStyle, PageSizes, PDFDocument, PDFHexString, TextRenderingMode, beginText, clip, concatTransformationMatrix,
+  endPath, endText, popGraphicsState, pushGraphicsState, rectangle, rgb, setFillingColor, setFontAndSize, setLineWidth,
   setStrokingColor, setTextMatrix, setTextRenderingMode, showText
 } from 'pdf-lib';
 import {taskShapes} from './tree-export-layout.js';
@@ -11,47 +11,64 @@ let colorContext = null;
 
 /**
  * Converts any CSS color the tree uses, including Obsidian's oklch() and translucent colors, to the sRGB
- * color it shows on the white page, the same way the PNG export composites it.
- * @param {string} value
+ * color it shows on the white page, or on what is `behind` it there, the same way the PNG export composites it.
+ * @param {string} value @param {string} [behind]
  */
-function pdfColor(value) {
+function pdfColor(value, behind) {
   colorContext ??= Object.assign(document.createElement('canvas'), {width: 1, height: 1})
     .getContext('2d', {willReadFrequently: true});
   if (!colorContext) throw new Error('Canvas is unavailable');
   colorContext.fillStyle = '#fff';
   colorContext.fillRect(0, 0, 1, 1);
-  colorContext.fillStyle = value;
-  colorContext.fillRect(0, 0, 1, 1);
+  for (const color of behind ? [behind, value] : [value]) {
+    colorContext.fillStyle = color;
+    colorContext.fillRect(0, 0, 1, 1);
+  }
   const [red, green, blue] = colorContext.getImageData(0, 0, 1, 1).data;
   return rgb(red / 255, green / 255, blue / 255);
 }
 
-async function embedFont(pdf, page, loadFont, name) {
+async function readPdfFont(loadFont, name) {
   const payload = new Uint8Array(await loadFont(name));
   // The browser can already have decompressed a font served with Content-Encoding: gzip.
   const bytes = payload[0] === 0x1f && payload[1] === 0x8b
     ? await new Response(new Blob([payload]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
     : payload;
+  return {name, bytes, chars: new Set(fontkit.create(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).characterSet)};
+}
+
+async function embedFont(pdf, page, {name, bytes}) {
   const tag = Array.from(crypto.getRandomValues(new Uint8Array(6)),
     byte => String.fromCharCode(65 + byte % 26)).join('');
   const font = await pdf.embedFont(bytes, {subset: true, customName: `${tag}+${name}`});
-  return {font, key: page.node.newFontDictionary(font.name, font.ref), chars: new Set(font.getCharacterSet())};
+  return {font, key: page.node.newFontDictionary(font.name, font.ref)};
 }
 
 const ignorable = /\p{Default_Ignorable_Code_Point}/u;
 const emojiPresentation = /\p{Emoji_Presentation}|\uFE0F|\u20E3/u;
 const canDraw = (font, text) => [...text].every(char => ignorable.test(char) || font.chars.has(char.codePointAt(0)));
 
-function groupText(segments, japanese, emoji) {
+const jpFont = 'NotoSansJP-Regular';
+const scFont = 'NotoSansSC-Regular';
+const tcFont = 'NotoSansTC-Regular';
+const emojiFont = 'NotoEmoji-Regular';
+const cjkText = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script_Extensions=Bopomofo}|[\u3000-\u303F\uFF00-\uFFEF]/u;
+
+export function pdfFontOrder(language, text) {
+  if (!cjkText.test(text)) return [jpFont];
+  if (language === 'zh-Hans') return [scFont, jpFont, tcFont];
+  if (language === 'zh-Hant') return [tcFont, jpFont, scFont];
+  return [jpFont, scFont, tcFont];
+}
+
+async function groupText(segments, selectFont) {
   const runs = [];
   let missing = false;
   for (const {text, left, right} of segments) {
     const normalized = text.normalize('NFC');
-    const font = emoji && emojiPresentation.test(text) && canDraw(emoji, normalized) ? emoji
-      : canDraw(japanese, normalized) ? japanese
-      : emoji && canDraw(emoji, normalized) ? emoji : null;
+    const font = await selectFont(normalized);
     missing ||= !font;
-    const selectedFont = font || japanese;
+    const selectedFont = font || jpFont;
     const last = runs.at(-1);
     if (last?.font === selectedFont) {
       last.text += font ? normalized : '□';
@@ -89,12 +106,12 @@ function roundedBox(width, height, radius) {
 /**
  * @param {{wires: any[], boxes: any[]}} layout
  * @param {{width: number, height: number}} bounds
- * @param {{loadFont: (name: string) => Promise<ArrayBuffer>}} options
+ * @param {{loadFont: (name: string) => Promise<ArrayBuffer>, language?: string}} options
  * `loadFont` receives a font name such as `NotoSansJP-Regular` and returns the gzip-compressed or plain TrueType data.
  * The Web app loads its font assets (web-pdf-fonts.js); the Obsidian plugin reads them from the plugin.
  * @returns {Promise<{content: Uint8Array, missingGlyphs: boolean}>}
  */
-export async function createTreePdf({wires, boxes}, {width, height}, {loadFont}) {
+export async function createTreePdf({wires, boxes}, {width, height}, {loadFont, language}) {
   const pdf = await PDFDocument.create({updateMetadata: false});
   pdf.registerFontkit(fontkit);
   const [shortSide, longSide] = PageSizes.A4;
@@ -113,56 +130,90 @@ export async function createTreePdf({wires, boxes}, {width, height}, {loadFont})
   }
   for (const box of boxes) {
     page.drawSvgPath(roundedBox(box.w, box.h, box.radius), {x: x(box.x), y: y(box.y), scale, color: pdfColor(box.color)});
-    if (box.task) {
-      const {square, fill, border, check} = taskShapes(box.task);
-      const at = {x: x(box.task.x), y: y(box.task.y), scale};
+    for (const shape of box.shapes) {
+      page.drawRectangle({x: x(shape.x), y: y(shape.y + shape.h), width: shape.w * scale, height: shape.h * scale, color: pdfColor(shape.color, box.color)});
+    }
+    for (const task of box.tasks) {
+      const {square, fill, border, check} = taskShapes(task);
+      const at = {x: x(task.x), y: y(task.y), scale};
       page.drawSvgPath(square, {...at, color: pdfColor(fill), borderColor: pdfColor(border), borderWidth: 1});
       if (check) {
         page.drawSvgPath(check.path, {...at, borderColor: pdfColor(check.color), borderWidth: check.width,
           borderLineCap: LineCapStyle.Round});
       }
     }
+    // Formulas and diagrams are paths too. A path is drawn with its y axis up the page, so the matrix turns that of the layout over.
+    for (const {d, matrix: [a, b, c, e, left, top], fill, fillOpacity, stroke, strokeOpacity, width: line, dash, round, clip: window} of box.paths) {
+      page.pushOperators(pushGraphicsState(),
+        ...window ? [rectangle(x(window.x), y(window.y + window.h), window.w * scale, window.h * scale), clip(), endPath()] : [],
+        concatTransformationMatrix(a * scale, -b * scale, -c * scale, e * scale, x(left), y(top)));
+      page.drawSvgPath(d, {x: 0, y: 0, ...fill && {color: pdfColor(fill, box.color), ...fillOpacity < 1 && {opacity: fillOpacity}},
+        ...stroke && {borderColor: pdfColor(stroke, box.color), ...strokeOpacity < 1 && {borderOpacity: strokeOpacity}, borderWidth: line, borderDashArray: dash,
+          borderLineCap: round ? LineCapStyle.Round : LineCapStyle.Butt}});
+      page.pushOperators(popGraphicsState());
+    }
   }
 
-  const lines = boxes.flatMap(box => box.lines);
+  const lines = boxes.flatMap(box => box.lines.map(line => ({...line, behind: box.color})));
   let missingGlyphs = false;
   if (lines.length) {
-    const japanese = await embedFont(pdf, page, loadFont, 'NotoSansJP-Regular');
-    const needsEmoji = lines.some(line => line.segments.some(({text}) =>
-      emojiPresentation.test(text) || !canDraw(japanese, text.normalize('NFC'))));
-    const emoji = needsEmoji ? await embedFont(pdf, page, loadFont, 'NotoEmoji-Regular') : null;
+    const coverage = new Map();
+    const embedded = new Map();
+    const selected = new Map();
+    const read = name => {
+      if (!coverage.has(name)) coverage.set(name, readPdfFont(loadFont, name));
+      return coverage.get(name);
+    };
+    async function findFont(text) {
+      const wantsEmoji = emojiPresentation.test(text);
+      if (wantsEmoji && canDraw(await read(emojiFont), text)) return emojiFont;
+      for (const name of pdfFontOrder(language, text)) {
+        if (canDraw(await read(name), text)) return name;
+      }
+      if (!wantsEmoji && canDraw(await read(emojiFont), text)) return emojiFont;
+      return null;
+    }
+    function selectFont(text) {
+      if (!selected.has(text)) selected.set(text, findFont(text));
+      return selected.get(text);
+    }
     for (const line of lines) {
-      const {runs, missing} = groupText(line.segments, japanese, emoji);
+      const {runs, missing} = await groupText(line.segments, selectFont);
       missingGlyphs ||= missing;
       const size = line.size * scale;
-      const color = pdfColor(line.color);
+      const color = pdfColor(line.color, line.behind);
+      // Turned text has its own axes, from its start; the y axis of the page goes up.
+      const [cos, sin] = line.turn ? [Math.cos(line.turn.angle), -Math.sin(line.turn.angle)] : [1, 0];
+      const start = line.turn ? at => [x(line.turn.x) + at * scale * cos, y(line.turn.y) + at * scale * sin] : at => [x(at), y(line.baseline)];
       if (line.background) {
         page.drawRectangle({x: x(line.left), y: y(line.top + line.height),
-          width: (line.right - line.left) * scale, height: line.height * scale, color: pdfColor(line.background)});
+          width: (line.right - line.left) * scale, height: line.height * scale, color: pdfColor(line.background, line.behind)});
       }
       for (const run of runs) {
-        const naturalWidth = run.font.font.widthOfTextAtSize(run.text, size);
+        if (!embedded.has(run.font)) embedded.set(run.font, await embedFont(pdf, page, await read(run.font)));
+        const {font, key} = embedded.get(run.font);
+        const naturalWidth = font.widthOfTextAtSize(run.text, size);
         if (!naturalWidth) continue;
         const horizontalScale = (run.right - run.left) * scale / naturalWidth;
-        const weight = line.bold && run.font === japanese;
+        const weight = line.bold && run.font !== emojiFont, slant = line.italic ? 0.21 : 0;
         page.pushOperators(
           pushGraphicsState(),
           setFillingColor(color),
           setStrokingColor(color),
           setLineWidth(size * 0.035),
           beginText(),
-          setFontAndSize(run.font.key, size),
+          setFontAndSize(key, size),
           setTextRenderingMode(weight ? TextRenderingMode.FillAndOutline : TextRenderingMode.Fill),
-          setTextMatrix(horizontalScale, 0, line.italic ? 0.21 : 0, 1, x(run.left), y(line.baseline)),
-          showText(run.font.font.encodeText(run.text)),
+          setTextMatrix(horizontalScale * cos, horizontalScale * sin, slant * cos - sin, slant * sin + cos, ...start(run.left)),
+          showText(font.encodeText(run.text)),
           endText(),
           popGraphicsState()
         );
       }
       const decorate = offset => page.drawLine({start: {x: x(line.left), y: y(offset)},
         end: {x: x(line.right), y: y(offset)}, thickness: scale, color});
-      if (line.underline) decorate(line.baseline + 2);
-      if (line.strike) decorate(line.baseline - line.size * 0.3);
+      if (line.underline && !line.turn) decorate(line.baseline + 2);
+      if (line.strike && !line.turn) decorate(line.baseline - line.size * 0.3);
       if (line.href) addLink(pdf, page, line.href, [x(line.left), y(line.top + line.height), x(line.right), y(line.top)]);
     }
   }

@@ -63,9 +63,14 @@
 .treepad-plugin-view .treepad-tree .node-controls button:disabled{background-color:transparent}
 .treepad-plugin-view .treepad-tree .node-importance[data-mark]{background-color:color-mix(in srgb,var(--mark-bg) 80%,transparent)}
 .treepad-plugin-view .treepad-tree .node-edit{background-color:transparent}
+.treepad-plugin-view .treepad-tree .text-editor-input,.treepad-plugin-view .treepad-tree .text-editor-input:is(:focus,:focus-visible,:hover,:active){
+  border:0;outline:0;box-shadow:none;background-color:transparent;
+}
+.treepad-plugin-view .treepad-tree .text-action{min-width:0;padding:3px 9px;font-size:12px;font-weight:inherit;color:var(--ink);background-color:var(--surface);border:1px solid var(--outline)}
+.treepad-plugin-view .treepad-tree .text-action:hover{background-color:var(--hover)}
 /* Same hover rules as the shared stylesheet: control buttons always, the zoom label only with a hover pointer.
    Obsidian's hover color is translucent, so layer it over the controls' own fill, which lets 20% of the tree through (#291). */
-.treepad-plugin-view .treepad-tree .node-controls button:enabled:hover{background-color:var(--hover)}
+.treepad-plugin-view .treepad-tree .node-controls button:enabled:not([aria-disabled=true]):hover{background-color:var(--hover)}
 .treepad-plugin-view .treepad-tree :is(.node-add,.node-add-sibling,.node-importance):hover{
   background-color:color-mix(in srgb,var(--surface) 80%,transparent);background-image:linear-gradient(var(--hover),var(--hover));
 }
@@ -74,7 +79,7 @@
   .treepad-plugin-view .treepad-tree .zoomlabel:hover{background-color:var(--chrome);background-image:linear-gradient(var(--hover),var(--hover))}
 }
 .treepad-plugin-view .treepad-tree .node-stats{font-size:11px;color:var(--text-muted)}
-.treepad-plugin-view .treepad-tree .node .label a{font-weight:inherit}
+.treepad-plugin-view .treepad-tree .node :is(.label,.node-body) a{font-weight:inherit}
 .treepad-plugin-view .treepad-tree .node-task{appearance:auto}
 /* Obsidian draws its own check mark on every checkbox; keep only the native one, as in the Web version. */
 .treepad-plugin-view .treepad-tree .node-task::after{content:none;display:none}
@@ -88,14 +93,14 @@
 .treepad-plugin-view .treepad-tree .tree-alignment-switch::after,
 .treepad-plugin-view .treepad-tree .tree-alignment-switch:checked::after{content:none;display:none}
 .treepad-plugin-view .treepad-tree .stage.is-exporting{
-  --ink:#202020;--surface:#fff;--important:#ffce91;
+  --ink:#202020;--muted:#6b6b6b;--surface:#fff;--chrome:#f5f5f5;--outline:#d9d9d9;--important:#ffce91;
 }
 .treepad-plugin-view .treepad-tree .stage:not(.is-exporting) .node[data-type="virtual"]:not([data-important]){--node-background:var(--background-secondary)}
 .treepad-plugin-readonly{padding:0 10px 6px;color:var(--text-warning);font-size:12px}
 .markdown-source-view .cm-line.treepad-tree-line{background:var(--background-modifier-hover)}
 .cm-gutterElement.treepad-tree-line-gutter{background:var(--background-modifier-hover);color:var(--text-normal)}
-.treepad-plugin-view .treepad-tree .stage:not(.is-exporting) .node .label a.internal-link{color:var(--link-color);text-decoration-line:underline;text-decoration-color:var(--link-color)}
-.treepad-plugin-view .treepad-tree .stage:not(.is-exporting) .node .label a.tag{color:var(--tag-color);text-decoration:none}
+.treepad-plugin-view .treepad-tree .stage:not(.is-exporting) .node :is(.label,.node-body) a.internal-link{color:var(--link-color);text-decoration-line:underline;text-decoration-color:var(--link-color)}
+.treepad-plugin-view .treepad-tree .stage:not(.is-exporting) .node :is(.label,.node-body) a.tag{color:var(--tag-color);text-decoration:none}
 .treepad-plugin-file{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 10px;color:var(--text-muted);font-size:12px}
 .treepad-plugin-status{position:absolute;bottom:12px;left:50%;z-index:40;width:max-content;max-width:calc(100% - 16px);padding:8px 12px;border-radius:8px;transform:translateX(-50%);background:var(--background-secondary);color:var(--text-normal);font-size:12px;box-shadow:var(--shadow-s);pointer-events:none}
 .treepad-plugin-status[hidden]{display:none}

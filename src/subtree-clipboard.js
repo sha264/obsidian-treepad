@@ -1,4 +1,4 @@
-import {EditError, formatSubtree} from './engine.js';
+import {EditError, formatSubtree, parseDocument} from './engine.js';
 import {translate} from './messages.js';
 
 const subtreeStorageKey = 'treepad.subtreeClipboard';
@@ -8,13 +8,26 @@ let cachedPaste = {text: ''};
 let storageFailed = false;
 let copyRevision = 0;
 let cutPending = false;
+let exporting = 0;
+// Counts the copies and cuts started.
+let operations = 0;
+// How the last copy reached the system clipboard: with its HTML, as text alone, or not at all (null).
+/** @type {'html' | 'text' | null} */
+let lastExport = 'html';
+// An attribute in the HTML of a copy that tells it from the same text copied elsewhere. Only where Treepad reads it back.
+const copyAttribute = 'data-treepad-copy';
+const copyMark = new RegExp(`${copyAttribute}="([\\w-]+)"`);
+const newMark = marked => marked ? {copy: crypto.randomUUID()} : null;
 
-function saveSubtreeText(text, wholeDocument) {
-  cachedPaste = wholeDocument ? {text, wholeDocument: true} : {text};
+// What was copied besides its text: the whole document, or a block, which is pasted as a block where the tree shows them.
+const scopeOf = node => node?.type === 'virtual' ? {wholeDocument: true} : node?.type === 'block' ? {block: true} : null;
+
+function saveSubtreeText(text, scope) {
+  cachedPaste = {text, ...scope};
   try {
     localStorage.removeItem(headingCutKey);
     localStorage.setItem(subtreeStorageKey, text);
-    if (wholeDocument) localStorage.setItem(headingCutKey, JSON.stringify({text, wholeDocument}));
+    if (scope) localStorage.setItem(headingCutKey, JSON.stringify({text, ...scope}));
     storageFailed = false;
   } catch {
     storageFailed = true;
@@ -24,9 +37,34 @@ function saveSubtreeText(text, wholeDocument) {
   return !storageFailed;
 }
 
+/** A block other than a list: a paragraph with its formatting, a quote with what it holds, anything else as its Markdown. */
+function blockElement({kind, raw}, renderLabel) {
+  if (kind === 'paragraph') {
+    const paragraph = document.createElement('p');
+    paragraph.append(renderLabel(raw));
+    return paragraph;
+  }
+  if (kind === 'quote') {
+    const inside = parseDocument(raw.replace(/^ {0,3}> ?/gm, ''), {blocks: true});
+    if (!inside.editBlock && inside.roots.length) {
+      const quote = document.createElement('blockquote');
+      appendLists(quote, inside.roots, renderLabel);
+      return quote;
+    }
+  }
+  const source = document.createElement('pre');
+  source.textContent = raw;
+  return source;
+}
+
 function appendLists(parent, nodes, renderLabel) {
   let list;
   for (const node of nodes) {
+    if (node.type === 'block') {
+      parent.append(blockElement(node, renderLabel));
+      list = undefined;
+      continue;
+    }
     const numbered = node.type === 'item' && /^\d+[.)]$/.test(node.marker);
     const tag = numbered ? 'OL' : 'UL';
     const number = numbered ? Number.parseInt(node.marker, 10) : null;
@@ -37,29 +75,41 @@ function appendLists(parent, nodes, renderLabel) {
     }
     const item = document.createElement('li');
     if (numbered) item.value = number;
-    item.append(renderLabel(node.raw));
+    // An item that starts with a block has it as its title too (`- ```js`); the block alone says it all.
+    if (!node.body || node.body.kind === 'paragraph') item.append(renderLabel(node.raw));
+    if (node.body) item.append(blockElement(node.body, renderLabel));
     appendLists(item, node.children, renderLabel);
     list.append(item);
   }
 }
 
-export async function copySubtree(node, renderLabel, text = formatSubtree(node)) {
+export async function copySubtree(node, renderLabel, text = formatSubtree(node), marked = false) {
   copyRevision++;
-  const persisted = saveSubtreeText(text, node?.type === 'virtual');
-  const exported = await writeSubtreeClipboard(node, renderLabel, text);
+  operations++;
+  const mark = newMark(marked);
+  const persisted = saveSubtreeText(text, mark || scopeOf(node) ? {...scopeOf(node), ...mark} : null);
+  const exported = Boolean(await writeSubtreeClipboard(node, renderLabel, text, mark?.copy));
   return {persisted, exported};
 }
 
-export async function cutSubtreeToClipboard(node, renderLabel, text, original, commit, preserveHeading = false) {
+/**
+ * Keeps a subtree for pasting, then removes it with `commit`. `marked`, where pasting reads the system clipboard: the
+ * copy there is what gives the subtree back as it was, so it is written before anything is removed, and without it the
+ * cut is refused. If the removal fails after that, the subtree stays in the clipboard as a copy.
+ */
+export async function cutSubtreeToClipboard(node, renderLabel, text, original, commit, preserveHeading = false, marked = false) {
   if (cutPending) return null;
   cutPending = true;
+  operations++;
+  const mark = newMark(marked);
   const revision = copyRevision;
-  const wholeDocument = node?.type === 'virtual';
+  const scope = scopeOf(node);
   const heading = preserveHeading && node?.type === 'heading';
-  const entry = wholeDocument ? {text, wholeDocument} : heading ? {text, heading: original} : {text};
-  const metadata = wholeDocument ? {text, wholeDocument} : heading ? {text, original} : null;
+  const entry = heading ? {text, heading: original, ...mark} : {text, ...scope, ...mark};
+  const metadata = scope || heading || mark ? {text, ...scope, ...(heading && {original}), ...mark} : null;
   const staged = [];
   let previousPaste = cachedPaste;
+  let copied = false;
 
   function restore() {
     for (const {key, before, after} of staged.toReversed()) {
@@ -91,20 +141,29 @@ export async function cutSubtreeToClipboard(node, renderLabel, text, original, c
     } catch {
       throw new EditError('cutBackupFailed');
     }
+    if (mark) {
+      const written = await writeSubtreeClipboard(node, renderLabel, text, mark.copy, true);
+      // A copy made meanwhile took the place of this one.
+      if (written !== 'html' || revision !== copyRevision) throw new EditError('cutNotExported');
+      copied = true;
+      cachedPaste = entry;
+      storageFailed = false;
+    }
     if (!await commit()) {
-      restore();
+      if (!copied) restore();
       return null;
     }
   } catch (error) {
-    restore();
+    if (!copied) restore();
     throw error;
   } finally {
     cutPending = false;
   }
   if (revision !== copyRevision) return null;
+  if (copied) return {persisted: true, exported: true};
   cachedPaste = entry;
   storageFailed = false;
-  return {persisted: true, exported: await writeSubtreeClipboard(node, renderLabel, text)};
+  return {persisted: true, exported: Boolean(await writeSubtreeClipboard(node, renderLabel, text))};
 }
 
 function writeStorage(key, value) {
@@ -112,9 +171,23 @@ function writeStorage(key, value) {
   else localStorage.setItem(key, value);
 }
 
-async function writeSubtreeClipboard(node, renderLabel, text) {
+/** `htmlOnly`: leaves the system clipboard as it is rather than write text alone. @returns {Promise<'html' | 'text' | null>} */
+async function writeSubtreeClipboard(node, renderLabel, text, copy, htmlOnly = false) {
+  const operation = operations;
+  exporting++;
+  try {
+    const written = await writeSystemClipboard(node, renderLabel, text, copy, htmlOnly);
+    // A refused cut changes nothing, so the copy before it is still the last one.
+    if (operation === operations && (written || !htmlOnly)) lastExport = written;
+    return written;
+  } finally {
+    exporting--;
+  }
+}
+
+async function writeSystemClipboard(node, renderLabel, text, copy, htmlOnly) {
   const clipboard = navigator.clipboard;
-  if (!clipboard) return false;
+  if (!clipboard) return null;
   if (clipboard.write && typeof ClipboardItem === 'function') {
     try {
       const container = document.createElement('div');
@@ -123,20 +196,22 @@ async function writeSubtreeClipboard(node, renderLabel, text) {
         source.textContent = text;
         container.append(source);
       } else appendLists(container, [node], renderLabel);
+      if (copy) container.firstElementChild?.setAttribute(copyAttribute, copy);
       await clipboard.write([new ClipboardItem({
         'text/plain': new Blob([text], {type: 'text/plain'}),
         'text/html': new Blob([container.innerHTML], {type: 'text/html'})
       })]);
-      return true;
+      return 'html';
     } catch {
       // Some clipboard providers accept plain text only.
     }
   }
+  if (htmlOnly) return null;
   try {
     await clipboard.writeText(text);
-    return true;
+    return 'text';
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -150,7 +225,7 @@ export function subtreeClipboardMessage(action, {persisted, exported}, wholeDocu
   const parts = [message(copying ? 'copiedInApp' : 'cutInApp')];
   if (!persisted) parts.push(message('clipboardNotSaved'));
   if (!exported) parts.push(message('systemClipboardUnavailable'));
-  return parts.join(language === 'ja' ? '' : ' ');
+  return parts.join(language === 'en' ? ' ' : '');
 }
 
 export const subtreeCutLabel = translate('ja', 'cutSubtree');
@@ -178,10 +253,50 @@ export function getCopiedSubtreeText() {
 function storedPaste(text, metadata) {
   try {
     const entry = JSON.parse(metadata);
-    if (entry?.text === text && entry.wholeDocument === true) return {text, wholeDocument: true};
-    if (entry?.text === text && typeof entry.original === 'string') return {text, heading: entry.original};
+    if (entry?.text !== text) return {text};
+    const mark = typeof entry.copy === 'string' ? {copy: entry.copy} : null;
+    if (entry.wholeDocument === true) return {text, wholeDocument: true, ...mark};
+    if (entry.block === true) return {text, block: true, ...mark};
+    if (typeof entry.original === 'string') return {text, heading: entry.original, ...mark};
+    return {text, ...mark};
   } catch {}
   return {text};
+}
+
+const withoutReturns = text => text.replace(/\r\n?/g, '\n');
+
+/**
+ * What to paste where the system clipboard can be read. It is the last copy made in Treepad, with what is known of it
+ * besides its text, only if the clipboard holds the mark of that copy with its text; the same text copied elsewhere has no
+ * mark. Anything else was copied outside (`external`). When that cannot be told, nothing is pasted.
+ * `read` is called before anything is awaited: iOS allows it only during the tap.
+ * @param {() => Promise<{text: string, html: string}>} read
+ * @returns {Promise<{text: string, heading?: string, wholeDocument?: boolean, block?: boolean, external?: boolean}>}
+ */
+export async function readSubtreePaste(read) {
+  if (exporting || cutPending) throw new EditError('clipboardBusy');
+  const before = operations;
+  let system;
+  try { system = await read(); } catch { throw new EditError('clipboardReadFailed'); }
+  // Copied or cut meanwhile: what was read is no longer the latest.
+  if (before !== operations) throw new EditError('clipboardBusy');
+  if (!lastExport) throw new EditError('clipboardUncertain');
+  const text = withoutReturns(system.text);
+  let own = null;
+  try { own = getSubtreePaste(); } catch {}
+  if (own?.copy && copyMark.exec(system.html)?.[1] === own.copy && withoutReturns(own.text) === text) return own;
+  // Written as text alone, a whole document or a block has no mark to tell that it is one.
+  if (lastExport === 'text' && (own?.wholeDocument || own?.block) && withoutReturns(own.text) === text) {
+    throw new EditError('clipboardUncertain');
+  }
+  return {text, external: true};
+}
+
+/** Whether the system clipboard can be read, and written so that a copy made in Treepad is known again. */
+export function canReadClipboard() {
+  const {clipboard} = navigator;
+  return typeof clipboard?.read === 'function' && typeof clipboard.write === 'function' &&
+    typeof ClipboardItem === 'function' && ClipboardItem.supports?.('text/html') !== false;
 }
 
 export function getSubtreePaste() {
