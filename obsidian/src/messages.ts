@@ -6,6 +6,23 @@ import {messages, translate} from '../../src/messages.js';
 export const language = resolveLanguage([getLanguage?.() ?? 'ja']);
 
 const pluginMessages = {
+  internalClipboard: {ja: 'ノードのコピー・切り取り・貼り付けをTreepad内だけで使う', en: 'Copy, cut and paste nodes within Treepad only',
+    'zh-Hans': '仅在 Treepad 内复制、剪切和粘贴节点', 'zh-Hant': '僅在 Treepad 內複製、剪下及貼上節點'},
+  internalClipboardDescription: {
+    ja: 'オンにすると、ノードのコピー・切り取り・貼り付けはシステムのクリップボードを使いません。外部のMarkdownはツリーに貼り付けられなくなります。Obsidianを再起動すると切り替わります。',
+    en: 'When enabled, node copy, cut and paste do not use the system clipboard. You cannot paste outside Markdown into the tree. Takes effect after restarting Obsidian.',
+    'zh-Hans': '开启后，节点的复制、剪切和粘贴不会使用系统剪贴板，也无法将外部 Markdown 粘贴到树形视图。重启 Obsidian 后生效。',
+    'zh-Hant': '開啟後，節點的複製、剪下及貼上不使用系統剪貼簿，也無法將外部 Markdown 貼到樹狀檢視。重新啟動 Obsidian 後生效。'},
+  internalClipboardRecoveryTitle:{ja:'保全された切り取り',en:'Protected cut', 'zh-Hans':'已保留的剪切', 'zh-Hant':'已保留的剪下'},
+  internalClipboardRecoveryView:{ja:'確認する',en:'Review', 'zh-Hans':'查看', 'zh-Hant':'查看'},
+  internalClipboardRecoveryEmpty:{ja:'確認が必要な切り取りはありません',en:'There are no cuts to review.', 'zh-Hans':'没有需要查看的剪切', 'zh-Hant':'沒有需要查看的剪下'},
+  internalClipboardRecoveryWarning:{
+    ja:'元のノートに枝が残っている場合があります。ここで確認してもノートは変更されません。使うと、Treepad内の直前のコピーを置き換えます。',
+    en:'The branch may still be in the original note. Reviewing it does not edit any note. Using it replaces the last item copied within Treepad.',
+    'zh-Hans':'原笔记中可能仍有这个分支。查看不会更改任何笔记。使用它会替换 Treepad 内上一次复制的内容。',
+    'zh-Hant':'原筆記中可能仍有這個分支。查看不會更改任何筆記。使用它會取代 Treepad 內上一次複製的內容。'},
+  internalClipboardRecoveryUse:{ja:'Treepad内の貼り付けに使う',en:'Use for pasting within Treepad', 'zh-Hans':'用于在 Treepad 内粘贴', 'zh-Hant':'用於在 Treepad 內貼上'},
+  internalClipboardRecoverySaved:{ja:'保全した枝をTreepad内の貼り付けに使えます',en:'The protected branch is ready to paste within Treepad.', 'zh-Hans':'已保留的分支可在 Treepad 内粘贴', 'zh-Hant':'已保留的分支可在 Treepad 內貼上'},
   openTree: {ja: 'ツリービューを開く', en: 'Open tree view',
     'zh-Hans': '打开树视图', 'zh-Hant': '開啟樹狀圖檢視'},
   openFileTree: {ja: 'このファイルをTreepadで開く', en: 'Open this file in Treepad',

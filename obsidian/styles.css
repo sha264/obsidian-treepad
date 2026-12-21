@@ -107,3 +107,10 @@
 .markdown-reading-view .markdown-preview-view .treepad-plugin-preview-selected{background:var(--text-selection);border-radius:4px;box-shadow:0 0 0 3px var(--text-selection)}
 /* Undo and Redo of the phone tree (#174): unavailable steps stay in place, dimmed like the tree's disabled buttons. */
 .view-action.treepad-plugin-history[aria-disabled=true]{opacity:.35;cursor:default;background:transparent}
+
+.treepad-plugin-branch-preview{display:block;max-width:100%;max-height:55vh;object-fit:contain;margin:0 auto}
+.treepad-plugin-branch-formats{
+  --branch-format-track:var(--background-secondary);--branch-format-pill:var(--background-primary);
+  --branch-format-line:var(--background-modifier-border);--branch-format-ink:var(--text-normal);
+  --branch-format-focus:var(--interactive-accent);margin-block-start:var(--size-4-3,12px)
+}

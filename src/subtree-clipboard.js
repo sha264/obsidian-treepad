@@ -83,12 +83,28 @@ function appendLists(parent, nodes, renderLabel) {
   }
 }
 
-export async function copySubtree(node, renderLabel, text = formatSubtree(node), marked = false) {
+/**
+ * @typedef {{
+ *   exclusive:<T>(callback:()=>Promise<T>)=>Promise<T>,
+ *   copy:(entry:{text:string,heading?:string,wholeDocument?:boolean,block?:boolean})=>Promise<void>,
+ *   read:()=>Promise<{text:string,heading?:string,wholeDocument?:boolean,block?:boolean}|null>,
+ *   prepare:(entry:{text:string,heading?:string,wholeDocument?:boolean,block?:boolean},original:string)=>Promise<number>,
+ *   finish:(id:number,applied:boolean)=>Promise<void>
+ * }} DurableSubtreeClipboard
+ */
+
+/** @param {DurableSubtreeClipboard|null} durable */
+export async function copySubtree(node, renderLabel, text = formatSubtree(node), marked = false, internalOnly = false, durable = null) {
+  if(internalOnly && durable && cutPending)throw new EditError('clipboardBusy');
   copyRevision++;
   operations++;
-  const mark = newMark(marked);
+  if (internalOnly && durable) {
+    await durable.copy({text,...scopeOf(node)});
+    return {persisted:true,exported:false};
+  }
+  const mark = newMark(marked && !internalOnly);
   const persisted = saveSubtreeText(text, mark || scopeOf(node) ? {...scopeOf(node), ...mark} : null);
-  const exported = Boolean(await writeSubtreeClipboard(node, renderLabel, text, mark?.copy));
+  const exported = !internalOnly && Boolean(await writeSubtreeClipboard(node, renderLabel, text, mark?.copy));
   return {persisted, exported};
 }
 
@@ -96,17 +112,15 @@ export async function copySubtree(node, renderLabel, text = formatSubtree(node),
  * Keeps a subtree for pasting, then removes it with `commit`. `marked`, where pasting reads the system clipboard: the
  * copy there is what gives the subtree back as it was, so it is written before anything is removed, and without it the
  * cut is refused. If the removal fails after that, the subtree stays in the clipboard as a copy.
+ * @param {DurableSubtreeClipboard|null} durable
  */
-export async function cutSubtreeToClipboard(node, renderLabel, text, original, commit, preserveHeading = false, marked = false) {
+export async function cutSubtreeToClipboard(node, renderLabel, text, original, commit, preserveHeading = false, marked = false, internalOnly = false, durable = null) {
   if (cutPending) return null;
   cutPending = true;
-  operations++;
-  const mark = newMark(marked);
   const revision = copyRevision;
   const scope = scopeOf(node);
   const heading = preserveHeading && node?.type === 'heading';
-  const entry = heading ? {text, heading: original, ...mark} : {text, ...scope, ...mark};
-  const metadata = scope || heading || mark ? {text, ...scope, ...(heading && {original}), ...mark} : null;
+  let entry;
   const staged = [];
   let previousPaste = cachedPaste;
   let copied = false;
@@ -126,6 +140,28 @@ export async function cutSubtreeToClipboard(node, renderLabel, text, original, c
   }
 
   try {
+    // The marker is required for external-aware cut. If its API is unavailable, fail before
+    // staging anything, but still release the cut lock so subsequent actions can run.
+    let mark;
+    try { mark = newMark(marked && !internalOnly); }
+    catch { throw new EditError('cutMarkerFailed'); }
+    operations++;
+    entry = heading ? {text, heading: original, ...mark} : {text, ...scope, ...mark};
+    if(internalOnly && durable) return await durable.exclusive(async()=>{
+      const id = await durable.prepare(entry,original);
+      let applied;
+      try { applied = Boolean(await commit()); }
+      catch(error) {
+        if(!(error instanceof EditError) || error.code!=='cutSourceChanged')throw new EditError('internalClipboardRecoveryPending');
+        try { await durable.finish(id,false); }
+        catch { throw new EditError('internalClipboardRecoveryPending'); }
+        throw error;
+      }
+      try { await durable.finish(id,applied); }
+      catch { throw new EditError('internalClipboardRecoveryPending'); }
+      return applied ? {persisted:true,exported:false} : null;
+    });
+    const metadata = scope || heading || mark ? {text, ...scope, ...(heading && {original}), ...mark} : null;
     try {
       const changes = [
         [subtreeStorageKey, text],
@@ -163,7 +199,7 @@ export async function cutSubtreeToClipboard(node, renderLabel, text, original, c
   if (copied) return {persisted: true, exported: true};
   cachedPaste = entry;
   storageFailed = false;
-  return {persisted: true, exported: Boolean(await writeSubtreeClipboard(node, renderLabel, text))};
+  return {persisted: true, exported: !internalOnly && Boolean(await writeSubtreeClipboard(node, renderLabel, text))};
 }
 
 function writeStorage(key, value) {
@@ -215,7 +251,7 @@ async function writeSystemClipboard(node, renderLabel, text, copy, htmlOnly) {
   }
 }
 
-export function subtreeClipboardMessage(action, {persisted, exported}, wholeDocument = false, language = 'ja') {
+export function subtreeClipboardMessage(action, {persisted, exported}, wholeDocument = false, language = 'ja', internalOnly = false) {
   const copying = action === 'copy';
   const message = key => translate(language, key);
   if (persisted && exported) {
@@ -224,7 +260,7 @@ export function subtreeClipboardMessage(action, {persisted, exported}, wholeDocu
   }
   const parts = [message(copying ? 'copiedInApp' : 'cutInApp')];
   if (!persisted) parts.push(message('clipboardNotSaved'));
-  if (!exported) parts.push(message('systemClipboardUnavailable'));
+  if (!exported && !internalOnly) parts.push(message('systemClipboardUnavailable'));
   return parts.join(language === 'en' ? ' ' : '');
 }
 
@@ -234,6 +270,7 @@ export const subtreePasteLabel = 'ここに部分木を貼り付け';
 const pasteIcon = 'M7 5H5.5A1.5 1.5 0 0 0 4 6.5v6A1.5 1.5 0 0 0 5.5 14h7a1.5 1.5 0 0 0 1.5-1.5v-6A1.5 1.5 0 0 0 12.5 5H11 M7 4h4v2H7z M7 10h4';
 
 export const nodeControlIcons = {
+  exportBranch: 'M9 2v8m-3-5 3-3 3 3M3 10v5h12v-5',
   add: 'M5 9h8M9 5v8',
   importance: 'M4.5 14V4.5c3-2 6 2 9 0v6c-3 2-6-2-9 0',
   // A painter's palette: the button opens the color palette instead of toggling the flag.
@@ -299,7 +336,20 @@ export function canReadClipboard() {
     typeof ClipboardItem === 'function' && ClipboardItem.supports?.('text/html') !== false;
 }
 
-export function getSubtreePaste() {
+export function canReviewSubtreeRecovery() { return !cutPending; }
+
+/** @param {DurableSubtreeClipboard} durable */
+export async function readDurableSubtreePaste(durable) {
+  if(cutPending)throw new EditError('clipboardBusy');
+  const before=operations;
+  const entry=await durable.read();
+  if(cutPending || before!==operations)throw new EditError('clipboardBusy');
+  if(!entry?.text)throw new EditError('emptySubtreeClipboard');
+  return entry;
+}
+
+export function getSubtreePaste(internalOnly = false) {
+  if (internalOnly && cutPending) throw new EditError('clipboardBusy');
   let entry = cachedPaste;
   if (!storageFailed) {
     try {

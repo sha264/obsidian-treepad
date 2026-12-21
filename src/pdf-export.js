@@ -111,7 +111,7 @@ function roundedBox(width, height, radius) {
  * The Web app loads its font assets (web-pdf-fonts.js); the Obsidian plugin reads them from the plugin.
  * @returns {Promise<{content: Uint8Array, missingGlyphs: boolean}>}
  */
-export async function createTreePdf({wires, boxes}, {width, height}, {loadFont, language}) {
+export async function createTreePdf({wires, boxes}, {width, height, x: left = 0, y: top = 0}, {loadFont, language, useObjectStreams = true}) {
   const pdf = await PDFDocument.create({updateMetadata: false});
   pdf.registerFontkit(fontkit);
   const [shortSide, longSide] = PageSizes.A4;
@@ -119,11 +119,12 @@ export async function createTreePdf({wires, boxes}, {width, height}, {loadFont, 
   const page = pdf.addPage([pageWidth, pageHeight]);
   const margin = 28.35;
   const scale = Math.min((pageWidth - 2 * margin) / width, (pageHeight - 2 * margin) / height);
-  const originX = (pageWidth - width * scale) / 2;
-  const originY = (pageHeight + height * scale) / 2;
+  const originX = (pageWidth - width * scale) / 2 - left * scale;
+  const originY = (pageHeight + height * scale) / 2 + top * scale;
   const x = offset => originX + offset * scale;
   const y = offset => originY - offset * scale;
 
+  const embeddedPhotos=new Map();
   // Edges and node shapes are PDF paths, and labels are actual PDF text.
   for (const wire of wires) {
     page.drawSvgPath(wire.path, {x: originX, y: originY, scale, borderColor: pdfColor(wire.color), borderWidth: wire.width});
@@ -151,6 +152,10 @@ export async function createTreePdf({wires, boxes}, {width, height}, {loadFont, 
         ...stroke && {borderColor: pdfColor(stroke, box.color), ...strokeOpacity < 1 && {borderOpacity: strokeOpacity}, borderWidth: line, borderDashArray: dash,
           borderLineCap: round ? LineCapStyle.Round : LineCapStyle.Butt}});
       page.pushOperators(popGraphicsState());
+    }
+    for(const photo of box.photos??[]){
+      if(!embeddedPhotos.has(photo.bytes))embeddedPhotos.set(photo.bytes,await pdf.embedPng(photo.bytes));
+      page.drawImage(embeddedPhotos.get(photo.bytes),{x:x(photo.x),y:y(photo.y+photo.h),width:photo.w*scale,height:photo.h*scale});
     }
   }
 
@@ -218,5 +223,5 @@ export async function createTreePdf({wires, boxes}, {width, height}, {loadFont, 
     }
   }
 
-  return {content: await pdf.save(), missingGlyphs};
+  return {content: await pdf.save({useObjectStreams}), missingGlyphs};
 }

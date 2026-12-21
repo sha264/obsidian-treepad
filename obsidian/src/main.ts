@@ -1,12 +1,14 @@
+import {reconcileOrderedSiblingSwap} from './ordered-sibling-normalization.js';
 import {isolateHistory, redo, undo} from '@codemirror/commands';
 import {Prec, RangeSet, StateEffect, StateField, type ChangeDesc, type EditorState, type Transaction} from '@codemirror/state';
 import {Decoration, EditorView, GutterMarker, gutterLineClass, keymap} from '@codemirror/view';
 import {
-  addIcon, App, editorInfoField, ItemView, MarkdownView, Menu, Modal, normalizePath, Notice, Platform, Plugin, PluginSettingTab, requestUrl, Scope, Setting, TFile, View,
+  addIcon, App, editorInfoField, FileSystemAdapter, ItemView, MarkdownView, Menu, Modal, normalizePath, Notice, Platform, Plugin, PluginSettingTab, requestUrl, Scope, Setting, TFile, View,
   type Editor, type ViewState, type ViewStateResult, type WorkspaceLeaf
 } from 'obsidian';
+import {attachBranchExportFormats} from '../../src/branch-export-format.js';
 import {documentFilename} from '../../src/document-download.js';
-import {canReadClipboard} from '../../src/subtree-clipboard.js';
+import {canReadClipboard,canReviewSubtreeRecovery} from '../../src/subtree-clipboard.js';
 import {decodeMarkdown, prepareTreeEdit, type ParsedDocument, type TreeEdit} from '../../src/engine.js';
 import {diagrams} from '../../src/diagram.js';
 import {math} from '../../src/math.js';
@@ -15,6 +17,12 @@ import type {KeptText} from '../../src/tree-text-editor.js';
 import {linkOfElement, obsidianLinkTarget} from '../../src/links.js';
 import {createTreePdf} from '../../src/pdf-export.js';
 import {createTreePng} from '../../src/png-export.js';
+import {fromKeyboard} from '../../src/drawing-svg.js';
+import {createInternalClipboardStore} from './internal-clipboard-store.js';
+import {normalizeTreeExportPhoto} from '../../src/local-image-preview.js';
+import {createImageByteRate,photoRetryAfter} from '../../src/local-image-budget.js';
+import {readVaultImage,safeImagePath} from './local-images.js';
+import {createContainedRasterReader} from './contained-raster-reader.js';
 import {language, t} from './messages';
 
 const VIEW_TYPE = 'treepad-view';
@@ -97,9 +105,36 @@ async function sha256(data: ArrayBuffer) {
   return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+type BranchExportFormat = ExportFormat | 'svg';
+type BranchExportSnapshot = NonNullable<ReturnType<ReturnType<typeof createTree>['measureExport']>>;
+
+// Obsidian's full-tree export keeps its confirmation. The new scoped preview uses the same native Modal/Setting.
+class BranchExportModal extends Modal {
+  constructor(app: TreepadPlugin['app'], private readonly preview: string,
+    private readonly save: (format: BranchExportFormat) => Promise<void>) { super(app); }
+  onOpen() {
+    this.titleEl.setText(t('exportBranch'));
+    this.contentEl.createEl('img', {cls:'treepad-plugin-branch-preview', attr:{src:this.preview,alt:t('exportBranch')}});
+    let chosen: BranchExportFormat = 'png';
+    let busy=false;
+    const formats=this.contentEl.createDiv({cls:'treepad-plugin-branch-formats'});
+    attachBranchExportFormats(formats,t('branchExportFormat'),chosen,value=>{chosen=value;});
+    const controls=new Setting(this.contentEl);
+    controls.addButton(button=>button.setButtonText(t('exportCancel')).onClick(()=>{if(!busy)this.close();}));
+    controls.addButton(button=>button.setButtonText(t('exportSave')).setCta().onClick(async()=>{
+      if(busy)return;
+      busy=true;button.setDisabled(true);
+      try {await this.save(chosen); this.close();}
+      catch {button.setDisabled(false);}
+      finally {busy=false;}
+    }));
+  }
+  onClose(){this.contentEl.empty();}
+}
+
 /** Confirms the file a tree export will create before writing it to the vault. */
 class ExportConfirmModal extends Modal {
-  constructor(app: TreepadPlugin['app'], private readonly format: ExportFormat, private readonly path: string,
+  constructor(app: TreepadPlugin['app'], private readonly title: string, private readonly path: string,
     private readonly onConfirm: () => void, private readonly downloadsFonts = false) {
     super(app);
   }
@@ -109,7 +144,7 @@ class ExportConfirmModal extends Modal {
       this.close();
       this.onConfirm();
     };
-    this.titleEl.setText(t(exportLabel(this.format)));
+    this.titleEl.setText(this.title);
     this.contentEl.createEl('p', {text: t('exportConfirm', {path: this.path})});
     if (this.downloadsFonts) this.contentEl.createEl('p', {text: t('pdfFontDownloadNote'), cls: 'treepad-plugin-export-note'});
     new Setting(this.contentEl)
@@ -158,6 +193,7 @@ class TreepadView extends ItemView {
   private previewRange: Range | null = null;
   private previewFrame = 0;
   private stopWaitingForStyles: (() => void) | null = null;
+  private readonly admitLocalImageBytes = createImageByteRate();
   private historyActions: Record<HistorySide, HTMLElement> | null = null;
 
   constructor(leaf: WorkspaceLeaf, private readonly plugin: TreepadPlugin) {
@@ -208,8 +244,8 @@ class TreepadView extends ItemView {
     const adapter = Object.defineProperties({
       reveal: (from: number, to: number, focus?: boolean) => this.reveal({from, to}, Boolean(focus) && !phoneLayout()),
       clearTreeSelection: () => this.clearTreeSelection(),
-      applyTreeChange: (change: TreeEdit, next?: number | null, focus?: boolean) =>
-        this.apply(change, next, Boolean(focus) && !phoneLayout())
+      applyTreeChange: (change: TreeEdit, next?: number | null, focus?: boolean, siblingSwap?: boolean) =>
+        this.apply(change, next, Boolean(focus) && !phoneLayout(), siblingSwap)
     }, {
       text: {get: () => this.text},
       sourceText: {get: () => this.text},
@@ -221,8 +257,21 @@ class TreepadView extends ItemView {
     this.tree = createTree(treeHost, adapter, {
       t, getLanguage: () => language, toast: (message: string) => this.showToast(message),
       compactTouchLayout: {get matches() { return phoneLayout(); }}, allowTouch: Platform.isMobile,
-      preserveHeadingOnCut: true, readClipboard: canReadClipboard() ? readClipboard : null, onAlignment: (align: boolean) => this.plugin.setAlignment(align),
-      obsidianSyntax: true, multicolorMarks: this.plugin.markPalette, showBlocks: this.plugin.showBlocks, math, diagrams, documentKey: () => this.requestedFile?.path ?? '', keptText: this.plugin.keptText, openLink: (link: HTMLAnchorElement | SVGAElement) => this.openLink(link),
+      internalSubtreeClipboard: this.plugin.internalClipboardActive,
+      durableSubtreeClipboard: this.plugin.internalClipboardActive ? this.plugin.internalClipboardStore : null,
+      allowImageClipboard: () => !Platform.isMobile,
+      allowPointerBranchExport: true, exportBranch: capture => void this.previewBranchExport(capture),
+      preserveHeadingOnCut: true, readClipboard: !this.plugin.internalClipboardActive && canReadClipboard() ? readClipboard : null, onAlignment: (align: boolean) => this.plugin.setAlignment(align),
+      canResolveLocalImage: (target: string) => Platform.isDesktopApp && Boolean(safeImagePath(target)),
+      resolveLocalImage: target => this.resolveVaultLocalImage(target),
+      exportRasterImages: Platform.isDesktopApp && this.app.vault.adapter instanceof FileSystemAdapter ? {
+        scope: () => this.requestedFile?.path ?? null,
+        read: target => this.resolveVaultLocalImage(target),
+        normalize: normalizeTreeExportPhoto
+      } : null,
+      obsidianSyntax: true, multicolorMarks: this.plugin.markPalette, showBlocks: this.plugin.showBlocks, math, diagrams, documentKey: () => this.requestedFile?.path ?? '',
+      saveDrawing: (svg: string, kind: 'diagram' | 'formula') => this.saveDrawing(svg, kind),
+      showDrawingMenu: (event: MouseEvent, items: {label: string, run: () => void}[]) => this.showDrawingMenu(event, items), keptText: this.plugin.keptText, openLink: (link: HTMLAnchorElement | SVGAElement) => this.openLink(link),
       onFinishEditing: (input: HTMLElement) => {
         if (!phoneLayout()) return true;
         // Keep the software keyboard closed instead of moving focus to the hidden note.
@@ -592,7 +641,7 @@ class TreepadView extends ItemView {
     return targets.length > 0;
   }
 
-  private async apply(change: TreeEdit, nextStart?: number | null, focus = true): Promise<ParsedDocument | null> {
+  private async apply(change: TreeEdit, nextStart?: number | null, focus = true, siblingSwap = false): Promise<ParsedDocument | null> {
     const {file, revision, sourceEditor: editor} = this;
     if (!file || !editor || this.plugin.markdownView(file)?.getMode() !== 'source') throw new Error(t('sourceModeRequired'));
     if (this.writing || file !== this.requestedFile || this.text !== change.before) throw new Error(t('staleTreeEdit'));
@@ -628,14 +677,18 @@ class TreepadView extends ItemView {
         } else {
           editor.transaction({changes: changes.map(({from, to, text}) => ({from, to, text}))});
         }
-        const range = next ? {from: next.start, to: next.end} : {from: change.focusOffset, to: change.focusOffset};
         const text = editor.getValue();
+        const prepared = siblingSwap && text !== patch.document.text
+          ? reconcileOrderedSiblingSwap(patch.document, text, change.focusOffset) ?? patch.document
+          : patch.document;
+        const offset = prepared.treeFocusOffset ?? change.focusOffset;
+        const range = next ? {from: next.start, to: next.end} : {from: offset, to: offset};
         this.text = text;
         this.cursor = range.from;
         this.manualSelectionRequired = nextStart !== undefined;
         if (focus || next) this.selectEditor(editor, range, focus, Boolean(next));
         else this.ownedRange = null;
-        return patch.document;
+        return prepared;
       } finally {
         this.publishing = false;
       }
@@ -662,12 +715,52 @@ class TreepadView extends ItemView {
   async exportTree(format: ExportFormat) {
     const file = this.file;
     if (!file || this.exporting || !this.tree) return;
+    const valid=this.pinTreeExport(file);
     const downloadsFonts = format === 'pdf' && !await this.plugin.hasPdfFonts();
-    new ExportConfirmModal(this.app, format, this.exportPath(file, format), () => void this.writeExport(format), downloadsFonts).open();
+    if(!valid())return;
+    new ExportConfirmModal(this.app, t(exportLabel(format)), this.exportPath(file, format), () => void this.writeExport(format,file,valid), downloadsFonts).open();
   }
 
-  private exportPath(file: TFile, format: ExportFormat) {
-    const stem = documentFilename(file.basename, format).slice(0, -(format.length + 1));
+  /**
+   * Saves one diagram or formula of the tree as SVG next to the note (docs/SPEC.md#本文のブロック), after the same
+   * confirmation as the tree's exports. The SVG is made when the menu item is chosen, so a later change does not alter it.
+   */
+  saveDrawing(svg: string, kind: 'diagram' | 'formula') {
+    const file = this.file;
+    if (!file) return;
+    const suffix = t(kind === 'diagram' ? 'svgDiagramName' : 'svgFormulaName');
+    new ExportConfirmModal(this.app, t('saveSvg'), this.exportPath(file, 'svg', suffix), () => void this.writeDrawing(file, svg, suffix)).open();
+  }
+
+  private async writeDrawing(file: TFile, svg: string, suffix: string) {
+    if (this.file !== file) {
+      this.showToast(t('exportDocumentChanged'));
+      return;
+    }
+    try {
+      // Recheck the name in case a file appeared while the dialog was open.
+      const path = this.exportPath(file, 'svg', suffix);
+      await this.app.vault.create(path, svg);
+      this.showToast(t('exported', {path}));
+    } catch (error) {
+      console.error('Treepad SVG export:', error);
+      this.showToast(t('svgFailed'));
+    }
+  }
+
+  /** Obsidian's own context menu for a drawing of the tree; from the context menu key it opens at the drawing. */
+  private showDrawingMenu(event: MouseEvent, items: {label: string, run: () => void}[]) {
+    const menu = new Menu();
+    for (const {label, run} of items) menu.addItem(item => item.setTitle(label).setIcon('image').onClick(run));
+    const node = event.target instanceof Element ? event.target.closest('.node') ?? event.target : null;
+    if (fromKeyboard(event) && node) {
+      const box = node.getBoundingClientRect();
+      menu.showAtPosition({x: box.left, y: box.top + Math.min(box.height, 24)});
+    } else menu.showAtMouseEvent(event);
+  }
+
+  private exportPath(file: TFile, format: ExportFormat | 'svg', suffix = '') {
+    const stem = documentFilename(suffix ? `${file.basename} ${suffix}` : file.basename, format).slice(0, -(format.length + 1));
     const folder = file.parent?.path ?? '';
     let number = 1;
     let path: string;
@@ -679,25 +772,93 @@ class TreepadView extends ItemView {
     return path;
   }
 
-  private async writeExport(format: ExportFormat) {
-    const file = this.file;
-    if (!file || this.exporting) return;
+  private async resolveVaultLocalImage(target: string) {
+    const source = this.requestedFile;
+    const requestRevision = this.revision;
+    const disk = this.app.vault.adapter;
+    if (!Platform.isDesktopApp || !(disk instanceof FileSystemAdapter) || !source) return null;
+    try {
+      // Obsidian's desktop plugin loader exposes CommonJS require in this renderer.
+      // Dynamic node: imports are not available under its renderer URL scheme.
+      const {promises: fs, constants} = require('node:fs') as typeof import('node:fs');
+      const path = require('node:path') as typeof import('node:path');
+      const read = createContainedRasterReader(fs,path,constants,disk.getBasePath(),(file: TFile)=>disk.getFullPath(file.path));
+      let retryAfter:number|null=0;
+      const blob = await readVaultImage(this.app,source,target,(file: unknown)=>file instanceof TFile,read,bytes=>{
+        if(this.requestedFile!==source || this.revision!==requestRevision)return false;
+        if(this.admitLocalImageBytes(bytes))return true;
+        retryAfter=this.admitLocalImageBytes.retryAfter(bytes);
+        return false;
+      });
+      if(retryAfter)return photoRetryAfter(retryAfter);
+      return this.tree && source === this.requestedFile && this.revision===requestRevision ? blob : null;
+    } catch {return null}
+  }
+
+  private pinTreeExport(file: TFile) {
+    const {tree,revision,text}=this, path=file.path;
+    return () => Boolean(tree && this.tree===tree && !tree.editing && this.file===file &&
+      this.requestedFile===file && this.revision===revision && this.text===text && file.path===path);
+  }
+
+  private async previewBranchExport(capture: () => Promise<BranchExportSnapshot | null>) {
+    const file=this.file;
+    if(!file || this.exporting)return;
+    const valid=this.pinTreeExport(file);
+    this.exporting=true;
+    try{
+      const snapshot=await capture();
+      if(!snapshot || !valid())return;
+      const {content:png}=await createTreePng(snapshot.layout,snapshot.bounds);
+      const preview=await new Promise<string>((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(String(reader.result));
+        reader.onerror=()=>reject(reader.error);
+        reader.readAsDataURL(png);
+      });
+      if(!valid())return;
+      new BranchExportModal(this.app,preview,async(format)=>{
+        if(!valid()){this.showToast(t('exportDocumentChanged'));throw new Error('Document changed');}
+        try{
+          if(format==='pdf'&&!await this.plugin.hasPdfFonts())this.showToast(t('pdfFontDownloading'));
+          const result=format==='png'?{content:png}:format==='svg'
+            ? (await import('../../src/tree-svg-export.js')).createTreeSvg(snapshot.layout,snapshot.bounds)
+            : await createTreePdf(snapshot.layout,snapshot.bounds,{loadFont:name=>this.plugin.readFont(name),language});
+          const bytes=await new Blob([result.content as BlobPart]).arrayBuffer();
+          if(!valid())throw Error('Document changed');
+          const path=this.exportPath(file,format,'branch');
+          await this.app.vault.createBinary(path,bytes);
+          this.showToast(t('exported',{path}));
+          if('missingGlyphs' in result && result.missingGlyphs)this.showToast(t('missingPdfGlyphs'));
+        }catch(error){
+          this.showToast(t(format==='svg'?'svgFailed':format==='pdf'?'pdfFailed':'pngFailed'));
+          throw error;
+        }
+      }).open();
+    }catch(error){if(valid())this.showToast(t(error instanceof Error && error.name==='TreeRasterExportError'?'imageExportIncomplete':'pngFailed'));}
+    finally{this.exporting=false;}
+  }
+
+  private async writeExport(format: ExportFormat, file: TFile, valid: () => boolean) {
+    if (!valid()){this.showToast(t('exportDocumentChanged'));return;}
+    if (this.exporting) return;
     this.exporting = true;
     try {
       await this.tree?.drawn();
       // Another note can be opened meanwhile: the tree then shows that one, which is not what was to be exported.
-      if (this.file !== file) {
+      if (!valid()) {
         this.showToast(t('exportDocumentChanged'));
         return;
       }
-      const snapshot = this.tree?.measureExport();
-      if (!snapshot) return;
+      const snapshot = await this.tree?.capturePhotoExport(null,valid);
+      if (!snapshot || !valid()) return;
       if (format === 'pdf' && !await this.plugin.hasPdfFonts()) this.showToast(t('pdfFontDownloading'));
       const result = format === 'pdf'
         ? await createTreePdf(snapshot.layout, snapshot.bounds, {loadFont: name => this.plugin.readFont(name), language})
         : await createTreePng(snapshot.layout, snapshot.bounds);
       const {content} = result;
       const bytes = await new Blob([content as BlobPart]).arrayBuffer();
+      if (!valid()){this.showToast(t('exportDocumentChanged'));return;}
       // Recheck the name in case a file appeared while the dialog was open.
       const path = this.exportPath(file, format);
       await this.app.vault.createBinary(path, bytes);
@@ -706,7 +867,7 @@ class TreepadView extends ItemView {
     } catch (error) {
       console.error('Treepad tree export:', error);
       const fontFailed = error instanceof Error && error.message === t('pdfFontDownloadFailed');
-      this.showToast(fontFailed ? t('pdfFontDownloadFailed') : t(format === 'pdf' ? 'pdfFailed' : 'pngFailed'));
+      if(valid())this.showToast(t(error instanceof Error && error.name==='TreeRasterExportError'?'imageExportIncomplete':fontFailed?'pdfFontDownloadFailed':format==='pdf'?'pdfFailed':'pngFailed'));
     } finally {
       this.exporting = false;
     }
@@ -730,14 +891,20 @@ export default class TreepadPlugin extends Plugin {
   readonly keptText: KeptText[] = [];
   /** Whether the tree shows the text between headings and list items too. On until it is turned off. */
   showBlocks = true;
+  /** Active mode is frozen until the plugin is loaded again; pending gestures keep their mode. */
+  internalClipboardActive = false;
+  readonly internalClipboardStore = createInternalClipboardStore();
+  internalClipboardSetting = false;
+  private settingsWrite: Promise<void> = Promise.resolve();
 
   async onload() {
     addIcon(ICON, ICON_SVG);
     const data: unknown = await this.loadData();
-    const saved = typeof data === 'object' && data !== null ? data as {alignByDepth?: unknown, markPalette?: unknown, showBlocks?: unknown} : {};
+    const saved = typeof data === 'object' && data !== null ? data as {alignByDepth?: unknown, markPalette?: unknown, showBlocks?: unknown, internalClipboard?: unknown} : {};
     this.alignByDepth = saved.alignByDepth === true;
     this.markPalette = saved.markPalette === true;
     this.showBlocks = saved.showBlocks !== false;
+    this.internalClipboardActive = this.internalClipboardSetting = saved.internalClipboard === true;
     this.addSettingTab(new TreepadSettingTab(this.app, this));
     this.registerView(VIEW_TYPE, leaf => new TreepadView(leaf, this));
     this.registerMarkdownPostProcessor((element, context) => {
@@ -817,24 +984,69 @@ export default class TreepadPlugin extends Plugin {
   setAlignment(align: boolean) {
     this.alignByDepth = align;
     for (const view of this.views()) view.setAlignment(align);
-    this.saveSettings();
+    void this.saveSettings().catch(() => new Notice(t('editFailed')));
   }
 
   setMarkPalette(on: boolean) {
     this.markPalette = on;
     for (const view of this.views()) view.setMarkPalette(on);
-    this.saveSettings();
+    void this.saveSettings().catch(() => new Notice(t('editFailed')));
   }
 
   setShowBlocks(on: boolean) {
     this.showBlocks = on;
     for (const view of this.views()) view.setShowBlocks(on);
-    this.saveSettings();
+    void this.saveSettings().catch(() => new Notice(t('editFailed')));
+  }
+
+  async setInternalClipboard(on: boolean) {
+    const previous = this.internalClipboardSetting;
+    this.internalClipboardSetting = on;
+    try { await this.saveSettings(); return true; }
+    catch {
+      this.internalClipboardSetting = previous;
+      new Notice(t('editFailed'));
+      return false;
+    }
+  }
+
+  async showInternalClipboardRecovery() {
+    if(!canReviewSubtreeRecovery()){new Notice(t('clipboardBusy'));return;}
+    try {
+      const pending = await this.internalClipboardStore.recovery();
+      if (!pending) { new Notice(t('internalClipboardRecoveryEmpty')); return; }
+      const modal = new Modal(this.app);
+      modal.setTitle(t('internalClipboardRecoveryTitle'));
+      modal.contentEl.createEl('p', {text:t('internalClipboardRecoveryWarning')});
+      const source = modal.contentEl.createEl('textarea', {text:pending.original});
+      source.readOnly = true;
+      source.setAttribute('aria-label', t('internalClipboardRecoveryTitle'));
+      source.rows = 7;
+      new Setting(modal.contentEl)
+        .addButton(button => button.setButtonText(t('exportCancel')).onClick(() => modal.close()))
+        .addButton(button => button.setButtonText(t('internalClipboardRecoveryUse')).setCta().onClick(async () => {
+          button.setDisabled(true);
+          try {
+            if(!canReviewSubtreeRecovery()){new Notice(t('clipboardBusy'));button.setDisabled(false);return;}
+            await this.internalClipboardStore.recover(pending.id);
+            modal.close();
+            new Notice(t('internalClipboardRecoverySaved'));
+          } catch {
+            new Notice(t('internalClipboardRecoveryPending'));
+            button.setDisabled(false);
+          }
+        }));
+      modal.open();
+    } catch { new Notice(t('internalClipboardStorageFailed')); }
   }
 
   private saveSettings() {
-    void this.saveData({alignByDepth: this.alignByDepth, markPalette: this.markPalette, showBlocks: this.showBlocks})
-      .catch(() => new Notice(t('editFailed')));
+    const write = this.settingsWrite.then(() => this.saveData({
+      alignByDepth: this.alignByDepth, markPalette: this.markPalette, showBlocks: this.showBlocks,
+      ...(this.internalClipboardSetting && {internalClipboard: true})
+    }));
+    this.settingsWrite = write.catch(() => {});
+    return write;
   }
 
   /** Where the PDF fonts are downloaded from; tests point it at a local server. */
@@ -1141,5 +1353,17 @@ class TreepadSettingTab extends PluginSettingTab {
       .setName(t('multicolorMarks'))
       .setDesc(t('multicolorMarksDescription'))
       .addToggle(toggle => toggle.setValue(this.plugin.markPalette).onChange(on => this.plugin.setMarkPalette(on)));
+    new Setting(this.containerEl)
+      .setName(t('internalClipboard'))
+      .setDesc(t('internalClipboardDescription'))
+      .addToggle(toggle => toggle.setValue(this.plugin.internalClipboardSetting).onChange(async on => {
+        toggle.setDisabled(true);
+        try {
+          if (!await this.plugin.setInternalClipboard(on)) toggle.setValue(this.plugin.internalClipboardSetting);
+        } finally { toggle.setDisabled(false); }
+      }));
+    new Setting(this.containerEl)
+      .setName(t('internalClipboardRecoveryTitle'))
+      .addButton(button => button.setButtonText(t('internalClipboardRecoveryView')).onClick(() => void this.plugin.showInternalClipboardRecovery()));
   }
 }

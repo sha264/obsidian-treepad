@@ -3,7 +3,7 @@
 const svgNamespace = 'http://www.w3.org/2000/svg';
 export const diagramControl = 'a.tp-diagram-link[data-link-kind="external"],g[data-diagram-link-menu]';
 
-function webAddress(value) {
+export function diagramWebAddress(value) {
   if (typeof value !== 'string' || !/^https?:\/\//i.test(value) || /[\u0000-\u0020\u007f\\]/u.test(value)) return null;
   try {
     const url = new URL(value);
@@ -17,7 +17,7 @@ function webAddress(value) {
 export function diagramWebDestinations(links) {
   const destinations = new Map();
   for (const link of links) {
-    const href = !link.internal && webAddress(link.href);
+    const href = !link.internal && diagramWebAddress(link.href);
     if (href) destinations.set(href, (destinations.get(href) ?? 0) + 1);
   }
   return destinations;
@@ -36,7 +36,7 @@ export function rebuildDiagramLinks(detachedSvg, destinations) {
   const unused = new Map(destinations);
   for (const shell of detachedSvg.querySelectorAll('a')) {
     const children = Array.from(shell.childNodes);
-    const href = shell.namespaceURI === svgNamespace && webAddress(shell.getAttribute('href'));
+    const href = shell.namespaceURI === svgNamespace && diagramWebAddress(shell.getAttribute('href'));
     const remaining = href && unused.get(href);
     if (!remaining) {
       shell.replaceWith(...children);
@@ -102,7 +102,7 @@ export function sequenceActorDestinations(model, restore = value => value) {
   for (const [id, actor] of model.actors) {
     const entries = [];
     for (const [name, value] of actor.links) {
-      const href = webAddress(restore(value));
+      const href = diagramWebAddress(restore(value));
       if (href) entries.push({name: restore(name).trim() || href, href});
     }
     if (entries.length) menus.set(id, {label: actor.description?.trim() || id, entries});
@@ -134,13 +134,14 @@ export function attachSequenceLinkControls(svg, menus) {
 let nextMenu = 0;
 export function createDiagramNavigation(viewport, menu, openLink, signal) {
   const document = viewport.ownerDocument;
-  let opener = null;
+  let opener = null, openedContext = null;
   menu.id = 'treepadDiagramLinks' + ++nextMenu;
 
   function close(returnFocus = false) {
     if (!opener) return;
     const previous = opener;
     opener = null;
+    openedContext = null;
     previous.setAttribute('aria-expanded', 'false');
     previous.removeAttribute('aria-controls');
     menu.hidden = true;
@@ -148,10 +149,17 @@ export function createDiagramNavigation(viewport, menu, openLink, signal) {
     if (returnFocus && previous.isConnected) previous.focus({preventScroll: true});
   }
 
-  function activate(target) {
+  function activate(target, drawingContext = null) {
     if (target.matches('.tp-diagram-link')) {
       close();
-      openLink(target);
+      if (drawingContext == null) { openLink(target); return; }
+      const href = diagramWebAddress(target.getAttribute('href'));
+      if (!href) return;
+      // Host callbacks also handle ordinary HTML links. Give them an HTML anchor:
+      // SVG's .href is an animated-string object, not a destination string.
+      const link = document.createElement('a');
+      setLinkAttributes(link, href);
+      openLink(link, {drawingContext});
       return;
     }
     const data = actorMenus.get(target);
@@ -162,6 +170,7 @@ export function createDiagramNavigation(viewport, menu, openLink, signal) {
     }
     close();
     opener = target;
+    openedContext = drawingContext;
     target.setAttribute('aria-expanded', 'true');
     target.setAttribute('aria-controls', menu.id);
     menu.setAttribute('aria-label', data.label);
@@ -188,8 +197,10 @@ export function createDiagramNavigation(viewport, menu, openLink, signal) {
     if (!opener || !link || !menu.contains(link)) return;
     event.preventDefault();
     event.stopPropagation();
+    const drawingContext = openedContext;
     close(true);
-    openLink(link);
+    if (drawingContext == null) openLink(link);
+    else openLink(link, {drawingContext});
   }, {signal});
   menu.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || !opener) return;

@@ -103,6 +103,10 @@
  --pele-surface-alt:color-mix(in srgb,var(--ink) 11%,var(--surface));--pele-border:color-mix(in srgb,var(--ink) 52%,var(--surface));
 }
 :where(.treepad-tree) .tp-diagram svg{display:block;max-width:none}
+/* Stabilize Mermaid glyph placement during live zoom, without changing export measurements or TeX. */
+@media screen{
+ :where(.treepad-tree) .stage:not(.is-exporting) .tp-diagram:not([data-measuring-drawing]) > svg text{text-rendering:geometricPrecision}
+}
 :where(.treepad-tree) .tp-diagram-link text{text-decoration:underline;text-underline-offset:2px}
 :where(.treepad-tree) .tp-diagram-link:focus-visible,:where(.treepad-tree) [data-diagram-link-menu]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 :where(.treepad-tree) [data-diagram-link-menu]{cursor:pointer}
@@ -112,6 +116,11 @@
 :where(.treepad-tree) .diagram-link-menu a{display:block;padding:8px 10px;color:var(--text);border-radius:var(--radius-small);font-size:13px;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:2px}
 @media(pointer:coarse){:where(.treepad-tree) .diagram-link-menu a{display:flex;align-items:center;min-height:44px}}
 :where(.treepad-tree) .diagram-link-menu a:hover,:where(.treepad-tree) .diagram-link-menu a:focus-visible{background:var(--hover)}
+:where(.treepad-tree) .drawing-menu{position:absolute;inset:0 auto auto 0;z-index:17;display:flex;flex-direction:column;min-width:112px;padding:4px;background:var(--surface);border:1px solid var(--outline);border-radius:var(--radius-control);box-shadow:var(--shadow-popover)}
+:where(.treepad-tree) .drawing-menu[hidden]{display:none}
+:where(.treepad-tree) .drawing-menu button{display:block;padding:8px 10px;border:0;background:none;color:var(--text);border-radius:var(--radius-small);font:inherit;font-size:13px;text-align:left;white-space:nowrap;cursor:pointer}
+@media(pointer:coarse){:where(.treepad-tree) .drawing-menu button{min-height:44px}}
+:where(.treepad-tree) .drawing-menu button:hover,:where(.treepad-tree) .drawing-menu button:focus-visible{background:var(--hover);outline:none}
 /* Render inline Markdown without changing the underlying source. */
 :where(.treepad-tree) .node :is(.label,.node-body) strong{font-weight:750}
 :where(.treepad-tree) .node :is(.label,.node-body) em{font-style:italic;font-synthesis:style}
@@ -214,13 +223,13 @@
    the node. */
 :where(.treepad-tree) .node > .node-controls::after,:where(.treepad-tree) .node > :is(.node-add,.node-add-sibling,.node-importance)::before{content:"";position:absolute}
 :where(.treepad-tree) .node > .node-controls::after{inset:100% 0 -5px}
-:where(.treepad-tree) .previewbody:not([data-input=touch]) .stage:not(.is-node-dragging) .node:hover:not(.editing,.drop-before)::before{
+:where(.treepad-tree) .previewbody:not([data-input=touch]) .stage:not(.is-node-dragging) .node.tree-action-hover:not(.editing,.drop-before,.tree-action-suspended)::before{
  content:"";position:absolute;left:50%;top:50%;z-index:-1;transform:translate(-50%,-50%);
  width:max(calc(100% + 2px),calc(var(--node-control-reach) * 2 * var(--treepad-control-scale,1)));
  height:max(calc(100% + 2px),calc(var(--node-control-size,24px) * var(--treepad-control-scale,1)));
 }
 :where(.treepad-tree) .node > :is(.node-add,.node-add-sibling,.node-importance)::before{inset:-1px}
-:where(.treepad-tree) .node > .node-importance[aria-expanded=true],:where(.treepad-tree) .node:hover > :is(.node-add,.node-controls,.node-add-sibling,.node-importance),:where(.treepad-tree) .node[data-type=virtual]:focus-visible > .node-controls,:where(.treepad-tree) .node > :is(.node-add,.node-add-sibling,.node-importance):focus-visible,:where(.treepad-tree) .node > .node-controls:has(:focus-visible){opacity:1;pointer-events:auto}
+:where(.treepad-tree) .node > .node-importance[aria-expanded=true],:where(.treepad-tree) .node.tree-action-hover > :is(.node-add,.node-controls,.node-add-sibling,.node-importance),:where(.treepad-tree) .node[data-type=virtual]:focus-visible > .node-controls,:where(.treepad-tree) .node > :is(.node-add,.node-add-sibling,.node-importance):focus-visible,:where(.treepad-tree) .node > .node-controls:has(:focus-visible){opacity:1;pointer-events:auto}
 :where(.treepad-tree) .node.editing > :is(.node-add,.node-controls,.node-add-sibling,.node-importance){display:none}
 :where(.treepad-tree) .stage.is-node-dragging .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance){opacity:0;pointer-events:none}
 :where(.treepad-tree) .previewbody[data-input=touch] .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance):not(:focus-within){visibility:hidden}
@@ -235,8 +244,8 @@
 :where(.treepad-tree) .touch-node-actions .node-controls{pointer-events:auto}
 /* Move up and down follow the clipboard buttons, set apart by a thin line because they edit the order instead. The
    buttons fill the toolbar's height, so the line runs from its inner top to its inner bottom (#267). */
-:where(.treepad-tree) .node-controls .node-move-up{position:relative;margin-left:5px}
-:where(.treepad-tree) .node-controls .node-move-up::before{content:"";position:absolute;left:-3px;top:0;bottom:0;width:1px;background:var(--outline)}
+:where(.treepad-tree) .node-controls :is(.node-move-up,.node-branch-export){position:relative;margin-left:5px}
+:where(.treepad-tree) .node-controls :is(.node-move-up,.node-branch-export)::before{content:"";position:absolute;left:-3px;top:0;bottom:0;width:1px;background:var(--outline)}
 /* The line belongs to move up, so a move up that cannot move fades its icon instead of itself, and the line keeps one shade. */
 :where(.treepad-tree) .node-controls .node-move-up:is(:disabled,[aria-disabled=true]){opacity:1}
 :where(.treepad-tree) .node-controls .node-move-up:is(:disabled,[aria-disabled=true]) svg{opacity:.35}
@@ -273,3 +282,75 @@
 @media (prefers-reduced-motion:reduce){:where(.treepad-tree) .node,.treepad-switch{transition:none}}
 
 @media(prefers-reduced-motion:reduce){:where(.treepad-tree) .node > :is(.node-add,.node-controls,.node-add-sibling,.node-importance){transition:none}}
+
+/* The format choices are part of the existing drawing context menu. */
+:where(.treepad-tree) .drawing-format-menu button[aria-haspopup=menu]::after{content:'›';float:inline-end;margin-inline-start:12px}
+
+/* Keep both levels usable even in a very narrow split editor. */
+:where(.treepad-tree) .drawing-format-menu{box-sizing:border-box;min-width:min(112px,100%)}
+:where(.treepad-tree) .drawing-format-menu button{white-space:normal;overflow-wrap:anywhere}
+:where(.treepad-tree) .drawing-format-menu .drawing-submenu{min-width:76px}
+:where(.treepad-tree) .drawing-format-menu:is(.drawing-menu-inline,.drawing-menu-scroll){overflow:auto;overscroll-behavior:contain}
+:where(.treepad-tree) .drawing-format-menu .drawing-submenu-inline{position:static;min-width:0;margin:3px 0 3px 8px;padding:2px;box-shadow:none}
+
+/* Branch export can be offered on the pointer rail or on the selected touch node.
+   All hosts use one plate and one set of glyph and hitbox rules for that six-button rail. */
+:where(.treepad-tree) .node-controls .node-branch-export{display:none}
+:where(.treepad-tree) :is(.node-controls[data-branch-export-pointer],.touch-node-actions .node-controls:has(.node-branch-export)) .node-branch-export{display:grid}
+:where(.treepad-tree) :is(.node-controls[data-branch-export-pointer],.touch-node-actions .node-controls:has(.node-branch-export)){
+ isolation:isolate;padding:var(--branch-plate-pad-block,1px) var(--branch-plate-pad-inline,3px);border:0;
+ border-radius:var(--branch-plate-radius,var(--radius-control));background:transparent;box-shadow:none;
+}
+:where(.treepad-tree) :is(.node-controls[data-branch-export-pointer],.touch-node-actions .node-controls:has(.node-branch-export))::before{
+ content:"";position:absolute;z-index:-1;inset:0;border-radius:inherit;pointer-events:none;
+ border:1px solid var(--outline);background:var(--surface);background:color-mix(in srgb,var(--surface) 80%,transparent);box-shadow:var(--shadow-popover);
+}
+:where(.treepad-tree) :is(.node-controls[data-branch-export-pointer],.touch-node-actions .node-controls:has(.node-branch-export)) button{
+ position:relative;width:var(--branch-control-size,24px);height:var(--branch-control-size,24px);
+}
+:where(.treepad-tree) :is(.node-controls[data-branch-export-pointer],.touch-node-actions .node-controls:has(.node-branch-export)) button svg{width:var(--branch-glyph-size,18px);height:var(--branch-glyph-size,18px)}
+:where(.treepad-tree) :is(.node-controls[data-branch-export-pointer],.touch-node-actions .node-controls:has(.node-branch-export)) :is(.node-move-up,.node-branch-export){margin-left:0}
+:where(.treepad-tree) :is(.node-controls[data-branch-export-pointer],.touch-node-actions .node-controls:has(.node-branch-export)) :is(.node-move-up,.node-branch-export)::before{display:none}
+:where(.treepad-tree) .touch-node-actions .node-controls:has(.node-branch-export){
+ position:relative;--branch-control-size:32px;--branch-glyph-size:20px;--branch-plate-pad-block:1.3333px;
+ --branch-plate-pad-inline:4px;--branch-plate-radius:calc(var(--radius-control) * 4 / 3);
+}
+:where(.treepad-tree) .touch-node-actions .node-controls:has(.node-branch-export) button .control-mark{vector-effect:non-scaling-stroke}
+@media (forced-colors:active){
+ :where(.treepad-tree) :is(.node-controls[data-branch-export-pointer],.touch-node-actions .node-controls:has(.node-branch-export))::before{border-color:ButtonText;background:ButtonFace}
+}
+
+/* One sliding surface for the header's tabs and the branch preview's radios.
+   The markup and source of selection stay specific to each control. */
+:is(.treepad-mode-tabs,.treepad-branch-formats):not([hidden]){
+  --segment-easing:cubic-bezier(.2,.75,.25,1);
+  display:grid;grid-template-columns:repeat(var(--segment-count,3),minmax(0,1fr));position:relative;isolation:isolate;
+  box-sizing:border-box;padding:3px;border-radius:999px;background:var(--segment-track)
+}
+:is(.treepad-mode-tabs,.treepad-branch-formats)::before{
+  content:"";position:absolute;inset-block:3px;left:3px;width:calc((100% - 6px)/var(--segment-count,3));z-index:-1;
+  border-radius:inherit;background:var(--segment-pill);
+  box-shadow:inset 0 0 0 1px var(--segment-line),0 1px 2px #0002;
+  transform:translateX(var(--segment-offset,0%));transition:transform 180ms var(--segment-easing);
+  pointer-events:none
+}
+.treepad-branch-formats{--segment-track:var(--branch-format-track);--segment-pill:var(--branch-format-pill);--segment-line:var(--branch-format-line);inline-size:min(100%,16rem);margin-inline:auto;color:var(--branch-format-ink)}
+.treepad-branch-formats:has(input[value=pdf]:checked){--segment-offset:100%}
+.treepad-branch-formats:has(input[value=svg]:checked){--segment-offset:200%}
+.treepad-branch-formats > label{display:grid;position:relative;min-width:0;margin:0;cursor:pointer;text-align:center;-webkit-tap-highlight-color:transparent}
+.treepad-branch-formats > label > input{position:absolute;inline-size:1px;block-size:1px;opacity:0;pointer-events:none}
+.treepad-branch-formats > label > span{display:grid;place-items:center;min-block-size:44px;border-radius:999px;font-size:13px;font-weight:500}
+.treepad-branch-formats > label > input:checked + span{font-weight:700}
+.treepad-branch-formats > label > input:focus-visible + span{outline:2px solid var(--branch-format-focus);outline-offset:-3px}
+@media (prefers-reduced-motion:reduce){:is(.treepad-mode-tabs,.treepad-branch-formats)::before{transition:none}}
+
+/* Suspend only the hovered card and the viewport's few floating actions. */
+:where(.treepad-tree) .node.tree-action-suspended > :is(.node-controls,.node-add,.node-add-sibling,.node-importance),
+:where(.treepad-tree) :is(.node-controls,.node-add,.node-importance,.root-tap-area,.touch-node-actions,.mark-palette).tree-action-suspended{
+ opacity:0!important;pointer-events:none!important;transition:none!important
+}
+:where(.treepad-tree) :is(.touch-node-actions,.mark-palette).tree-action-suspended *{pointer-events:none!important}
+
+/* Keyboard takeover must reveal the focus indicator immediately, not fade it in. */
+:where(.treepad-tree) .previewbody :is(.node-add,.node-add-sibling,.node-importance):focus-visible,
+:where(.treepad-tree) .previewbody .node-controls:has(:focus-visible){transition:none}

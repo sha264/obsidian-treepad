@@ -2,10 +2,12 @@ import {diagramControl} from './diagram-links.js';
 
 const MIN_SCALE = .15;
 const MAX_SCALE = 2.5;
+const WHEEL_IDLE_MS = 150;
+const nodeAction = '.node-controls,.node-add,.node-add-sibling,.node-importance,.root-tap-area,.touch-node-actions,.mark-palette';
 const FIT_CONTROL_SPACE = 52;
 const clampScale = value => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
 
-export function createTreeViewport(viewport, stage, zoomLabel, translate, {onTransform = () => {}} = {}) {
+export function createTreeViewport(viewport, stage, zoomLabel, translate, {onTransform = () => {}, onManualMotion = () => {}} = {}) {
   let scale = 1;
   let offsetX = 0;
   let offsetY = 0;
@@ -14,6 +16,9 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate, {onTra
   let controlScale, renderedTransform, renderedPercent;
   let fitSelection = false;
   let frame = 0, focusTextScale, restoring = false;
+  let wheelZoomFrame = 0, wheelZoom;
+  let wheelIdle = 0;
+  const manualMotions = new Set();
 
   function pageScale() {
     return window.visualViewport?.scale || 1;
@@ -39,8 +44,48 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate, {onTra
     localizeZoomLabel();
   }
 
+  function clearWheelZoom() {
+    if (wheelZoomFrame) cancelAnimationFrame(wheelZoomFrame);
+    wheelZoomFrame = 0;
+    const pending = wheelZoom;
+    wheelZoom = undefined;
+    return pending;
+  }
+
+  function noteManualMotion(kind) {
+    if (!kind) return;
+    const focused = viewport.ownerDocument?.activeElement;
+    if (focused?.matches(':focus-visible') && focused.closest(nodeAction) && viewport.contains(focused)) return;
+    const starting = !manualMotions.size;
+    manualMotions.add(kind);
+    if (starting) {
+      viewport.classList.add('tree-camera-moving');
+      onManualMotion(true);
+    }
+    if (kind === 'wheel') {
+      clearTimeout(wheelIdle);
+      wheelIdle = setTimeout(() => finishManualMotion('wheel'), WHEEL_IDLE_MS);
+    }
+  }
+
+  function finishManualMotion(kind) {
+    if (kind === 'wheel' || !kind) {
+      clearTimeout(wheelIdle);
+      wheelIdle = 0;
+    }
+    const wasMoving = manualMotions.size > 0;
+    if (kind) manualMotions.delete(kind);
+    else manualMotions.clear();
+    if (wasMoving && !manualMotions.size) {
+      commitWheelZoom();
+      render(); // Restore the current reciprocal size while controls are still hidden.
+      viewport.classList.remove('tree-camera-moving');
+      onManualMotion(false);
+    }
+  }
+
   function render() {
-    if ((!touchInput || viewport.hasAttribute('data-root-only')) && controlScale !== scale) {
+    if (!manualMotions.size && (!touchInput || viewport.hasAttribute('data-root-only')) && controlScale !== scale) {
       controlScale = scale;
       stage.style.setProperty('--treepad-control-scale', String(1 / scale));
     }
@@ -74,6 +119,17 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate, {onTra
     stage.style.removeProperty('--treepad-edit-field-scale');
   }
 
+  function cancelWheelZoom() {
+    clearWheelZoom();
+  }
+
+  function commitWheelZoom() {
+    const pending = clearWheelZoom();
+    if (!pending) return;
+    ({scale, x:offsetX, y:offsetY} = pending);
+    render();
+  }
+
   function stopAnimation() {
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
@@ -101,6 +157,7 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate, {onTra
   }
 
   function focusNode(element, textRatio) {
+    commitWheelZoom();
     stopAnimation();
     const original = {scale, x: offsetX, y: offsetY};
     focusTextScale = scale * pageScale();
@@ -143,6 +200,7 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate, {onTra
   }
 
   function fit({width, height, x = 0, y = 0}, {animate = false} = {}) {
+    cancelWheelZoom();
     const bounds = viewport.getBoundingClientRect();
     if (bounds.width < 50 || bounds.height < 50) return;
     stopAnimation();
@@ -163,31 +221,58 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate, {onTra
     render();
   }
 
-  function panBy(deltaX, deltaY) {
+  function panBy(deltaX, deltaY, motion) {
+    if (motion && !deltaX && !deltaY) return;
+    noteManualMotion(motion);
+    const pending = clearWheelZoom();
+    if (pending) ({scale, x:offsetX, y:offsetY} = pending);
     stopAnimation();
     offsetX += deltaX;
     offsetY += deltaY;
     render();
   }
 
-  function startZoom(from, bounds = viewport.getBoundingClientRect()) {
+  function startZoom(from, bounds = viewport.getBoundingClientRect(), motion) {
+    commitWheelZoom();
     stopAnimation();
     const initialScale = scale;
     const anchorX = (from.x - bounds.left - offsetX) / scale;
     const anchorY = (from.y - bounds.top - offsetY) / scale;
     return (factor, to) => {
-      scale = Math.max(Math.min(initialScale, MIN_SCALE), Math.min(MAX_SCALE, initialScale * factor));
-      offsetX = to.x - bounds.left - anchorX * scale;
-      offsetY = to.y - bounds.top - anchorY * scale;
+      cancelWheelZoom();
+      const nextScale = Math.max(Math.min(initialScale, MIN_SCALE), Math.min(MAX_SCALE, initialScale * factor));
+      const x = to.x - bounds.left - anchorX * nextScale;
+      const y = to.y - bounds.top - anchorY * nextScale;
+      if (nextScale !== scale || Math.abs(x-offsetX)>1e-6 || Math.abs(y-offsetY)>1e-6) noteManualMotion(motion);
+      scale = nextScale;
+      offsetX = x;
+      offsetY = y;
       render();
     };
   }
 
   function zoomBetween(factor, from) {
-    startZoom(from)(factor, from);
+    const activeScale = wheelZoom?.scale ?? scale;
+    const nextScale = Math.max(Math.min(activeScale, MIN_SCALE), Math.min(MAX_SCALE, activeScale * factor));
+    if (nextScale === activeScale) return;
+    noteManualMotion('wheel');
+    if (!wheelZoom) {
+      stopAnimation();
+      wheelZoom = {scale, x:offsetX, y:offsetY, bounds:viewport.getBoundingClientRect()};
+      wheelZoomFrame = requestAnimationFrame(commitWheelZoom);
+    }
+    // Geometry readers continue to see the committed camera until its DOM
+    // transform updates. Preserve each event's anchor and scale clamp.
+    const current = wheelZoom;
+    const x = from.x - current.bounds.left, y = from.y - current.bounds.top;
+    const ratio = nextScale / current.scale;
+    current.x = x - (x - current.x) * ratio;
+    current.y = y - (y - current.y) * ratio;
+    current.scale = nextScale;
   }
 
   function keepEditorVisible(input, controlsBottom, bottomInset) {
+    commitWheelZoom();
     const bounds = viewport.getBoundingClientRect();
     const rect = input.getBoundingClientRect();
     const inset = 8;
@@ -198,7 +283,7 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate, {onTra
     if (dx || dy) panBy(dx, dy);
   }
 
-  return {fit, render, localizeZoomLabel, setFitSelection, panBy, startZoom, zoomBetween, keepEditorVisible, focusNode, setTouchInput, stopAnimation,
+  return {fit, render, localizeZoomLabel, setFitSelection, panBy, startZoom, zoomBetween, keepEditorVisible, focusNode, setTouchInput, stopAnimation, cancelWheelZoom, finishManualMotion,
     editScale, get scale() { return scale; }, get camera() { return {x: offsetX, y: offsetY, scale}; }};
 
 }
@@ -210,15 +295,30 @@ const midpoint = (first, second) => ({x: (first.x + second.x) / 2, y: (first.y +
 export function attachDesktopTreeInput(viewport, camera, {basicTouch = false, signal} = {}) {
   let pan;
 
+  function takeKeyboardControl(event) {
+    if (event.type === 'keydown' ? event.key === 'Tab' || event.target.closest?.(nodeAction)
+      : event.target.matches?.(':focus-visible') && event.target.closest?.(nodeAction)) camera.finishManualMotion();
+  }
+  viewport.addEventListener('keydown', takeKeyboardControl, {capture:true,signal});
+  viewport.addEventListener('focusin', takeKeyboardControl, {capture:true,signal});
+  viewport.addEventListener('click', event => {
+    if (!viewport.classList.contains('tree-camera-moving') || !event.target.closest?.(nodeAction)) return;
+    if (event.detail === 0) camera.finishManualMotion(); // Keyboard/assistive activation.
+    else {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, {capture:true,signal});
+
   viewport.addEventListener('wheel', event => {
     event.preventDefault();
     if (event.ctrlKey || event.metaKey) camera.zoomBetween(Math.exp(-event.deltaY * .008), point(event));
-    else camera.panBy(-event.deltaX, -event.deltaY);
+    else camera.panBy(-event.deltaX, -event.deltaY, 'wheel');
   }, {passive: false, signal});
 
   viewport.addEventListener('pointerdown', event => {
     if ((!basicTouch && event.pointerType === 'touch') || event.button !== 0 ||
-        event.target.closest('button,label,.node,.touch-node-actions,.mark-palette,.diagram-link-menu,.text-editor,.kept-text')) return;
+        event.target.closest('button,label,.node,.touch-node-actions,.mark-palette,.diagram-link-menu,.drawing-menu,.text-editor,.kept-text')) return;
     pan = {id: event.pointerId, ...point(event)};
     viewport.setPointerCapture(event.pointerId);
     viewport.classList.add('panning');
@@ -226,7 +326,7 @@ export function attachDesktopTreeInput(viewport, camera, {basicTouch = false, si
 
   viewport.addEventListener('pointermove', event => {
     if (pan?.id !== event.pointerId) return;
-    camera.panBy(event.clientX - pan.x, event.clientY - pan.y);
+    camera.panBy(event.clientX - pan.x, event.clientY - pan.y, 'pointer');
     Object.assign(pan, point(event));
   }, {signal});
 
@@ -235,6 +335,7 @@ export function attachDesktopTreeInput(viewport, camera, {basicTouch = false, si
       if (pan?.id !== event.pointerId) return;
       pan = undefined;
       viewport.classList.remove('panning');
+      camera.finishManualMotion('pointer');
     }, {signal});
   }
 }
@@ -252,7 +353,7 @@ export function attachTouchTreeInput(viewport, camera, {onTap, onDoubleTap, onMo
     if (mode === 'pinch') {
       zoom(distance(first, second) / initialDistance, midpoint(first, second));
     } else if (mode === 'pan') {
-      camera.panBy(panX, panY);
+      camera.panBy(panX, panY, 'touch');
       panX = panY = 0;
     }
   }
@@ -260,7 +361,7 @@ export function attachTouchTreeInput(viewport, camera, {onTap, onDoubleTap, onMo
   function startPinch() {
     [first, second] = touches.values();
     initialDistance = Math.max(distance(first, second), 1);
-    zoom = camera.startZoom(midpoint(first, second));
+    zoom = camera.startZoom(midpoint(first, second), undefined, 'touch');
     mode = 'pinch';
   }
 
@@ -274,7 +375,7 @@ export function attachTouchTreeInput(viewport, camera, {onTap, onDoubleTap, onMo
       const button = event.target.closest('button');
       press = {button, accepted: !button || acceptButtonPress(button), handled: false};
     }
-    if (!touches.size && event.target.closest('button,input,textarea,.previewtools,.touch-node-actions,.mark-palette,.diagram-link-menu,.text-editor,.kept-text')) {
+    if (!touches.size && event.target.closest('button,input,textarea,.previewtools,.touch-node-actions,.mark-palette,.diagram-link-menu,.drawing-menu,.text-editor,.kept-text')) {
       lastTap = undefined;
       return;
     }
@@ -342,7 +443,7 @@ export function attachTouchTreeInput(viewport, camera, {onTap, onDoubleTap, onMo
         onTap(tapTarget, held);
       }
     }
-    if (mode !== 'tap' && !touches.size) onGestureEnd();
+    if (mode !== 'tap' && !touches.size) {camera.finishManualMotion('touch');onGestureEnd();}
     if (cancelled) lastTap = undefined;
     if (touches.size > 1 && (ending === first || ending === second)) startPinch();
     if (touches.size === 1) mode = 'pan';
@@ -373,7 +474,7 @@ export function attachTouchTreeInput(viewport, camera, {onTap, onDoubleTap, onMo
       if (viewport.hasPointerCapture(id)) viewport.releasePointerCapture(id);
     }
     if (frame) cancelAnimationFrame(frame);
-    if (mode && mode !== 'tap') onGestureEnd();
+    if (mode && mode !== 'tap') {camera.finishManualMotion('touch');onGestureEnd();}
     frame = panX = panY = 0;
     mode = tapTarget = lastTap = first = second = zoom = undefined;
   };

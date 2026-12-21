@@ -71,10 +71,10 @@ function drawPath(context, {d, matrix, fill, fillOpacity, stroke, strokeOpacity,
 
 /**
  * @param {{wires: any[], boxes: any[]}} layout
- * @param {{width: number, height: number}} bounds
+ * @param {{width: number, height: number, x?: number, y?: number}} bounds
  * @returns {Promise<{content: Blob}>}
  */
-export async function createTreePng({wires, boxes}, {width, height}) {
+export async function createTreePng({wires, boxes}, {width, height, x = 0, y = 0}) {
   const scale = Math.min(PIXELS_PER_LAYOUT_PIXEL, MAX_IMAGE_EDGE / Math.max(width, height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.min(MAX_IMAGE_EDGE, Math.ceil(width * scale));
@@ -85,6 +85,7 @@ export async function createTreePng({wires, boxes}, {width, height}) {
   context.fillStyle = '#fff';
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.scale(scale, scale);
+  if (x || y) context.translate(-x, -y);
   for (const wire of wires) {
     context.strokeStyle = wire.color;
     context.lineWidth = wire.width;
@@ -101,6 +102,10 @@ export async function createTreePng({wires, boxes}, {width, height}) {
     }
     for (const task of box.tasks) drawTask(context, task);
     for (const path of box.paths) drawPath(context, path);
+    for (const photo of box.photos??[]) {
+      const bitmap=await createImageBitmap(new Blob([photo.bytes],{type:'image/png'}));
+      try{context.drawImage(bitmap,photo.x,photo.y,photo.w,photo.h);}finally{bitmap.close();}
+    }
     for (const line of box.lines) drawLabel(context, line);
   }
 

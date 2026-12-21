@@ -55,7 +55,7 @@ export function pluginBuildOptions(root, outdir) {
     entryPoints: {main: join(source, 'src/main.ts'), styles: join(source, 'styles.css')},
     bundle: true,
     alias: mathFontAlias,
-    external: ['obsidian', 'electron', '@codemirror/*', '@lezer/*'],
+    external: ['node:path', 'node:fs', 'obsidian', 'electron', '@codemirror/*', '@lezer/*'],
     format: 'cjs',
     platform: 'browser',
     target: 'es2022',

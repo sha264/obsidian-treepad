@@ -1,4 +1,6 @@
-function measureLabel(label, stageRect, zoom, metrics, range, segmenter) {
+import {displayedTreeImages,treeImageTargets} from './tree-raster-export.js';
+
+function measureLabel(label, stageRect, zoom, metrics, range, segmenter, includePhotos=false) {
   // The text in the SVG of a formula or diagram is in units of its own (measureDrawings).
   const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT,
     node => node.parentElement.closest('svg') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
@@ -8,6 +10,11 @@ function measureLabel(label, stageRect, zoom, metrics, range, segmenter) {
     // Each word of code is placed on its own: the PDF's font is not monospaced, and its indents would not line up.
     const code = Boolean(parent.closest('pre'));
     const style = getComputedStyle(parent);
+    const photoSlot = parent.closest('.tree-markdown-image-slot');
+    // Once a thumbnail is shown, the normal export used by other hosts must
+    // not measure its invisible fallback. Raster export deliberately keeps it
+    // to cover a photo that becomes unavailable during the guarded read.
+    if (!includePhotos && photoSlot && style.visibility === 'hidden') continue;
     const size = parseFloat(style.fontSize);
     const bold = Number(style.fontWeight) >= 600;
     const italic = style.fontStyle !== 'normal';
@@ -40,7 +47,8 @@ function measureLabel(label, stageRect, zoom, metrics, range, segmenter) {
       if (!line || Math.abs(line.top - top) > 1) {
         const height = rect.height / zoom;
         line = {left, right, top, height, baseline: top + height / 2 + baselineOffset,
-          font, size, bold, italic, color, background, underline, strike, href, segments: []};
+          font, size, bold, italic, color, background, underline, strike, href, segments: [],
+          ...includePhotos&&{photoSlot}};
         lines.push(line);
       }
       line.left = Math.min(line.left, left);
@@ -226,29 +234,39 @@ export function taskShapes({size, checked, color}) {
     : {square, fill: '#fff', border: '#767676', check: null};
 }
 
-export function measureTreeForExport(stage, nodes, zoom) {
+export function measureTreeForExport(stage, nodes, zoom, included = null, includePhotos=false, imageScope=null) {
   const metrics = document.createElement('canvas').getContext('2d');
   if (!metrics) throw new Error('Text metrics are unavailable');
   const range = document.createRange();
   const segmenter = new Intl.Segmenter();
   const stageRect = stage.getBoundingClientRect();
-  const wires = Array.from(stage.querySelectorAll('.wires path'), wire => ({
+  const paths = Array.from(stage.querySelectorAll('.wires path'));
+  // Tree DOM writes one wire in the same order as each non-root view node. Do not raster-crop unrelated wires.
+  const selectedWires = included ? nodes.filter(node=>node.parent).flatMap((node,index)=>
+    included.has(node) && included.has(node.parent) ? [paths[index]] : []).filter(Boolean) : paths;
+  const wires = selectedWires.map(wire => ({
     path: wire.getAttribute('d'),
     color: wire.getAttribute('stroke'),
     width: Number(wire.getAttribute('stroke-width'))
   }));
-  const boxes = nodes.map(({element, x, y, w, h, source}) => {
+  const boxes = (included ? nodes.filter(node=>included.has(node)) : nodes).map(({element, x, y, w, h, source}) => {
     const label = element.querySelector('.label');
     const shown = label && !label.hidden;
     const body = element.querySelector('.node-body');
     const drawings = [...shown ? [label] : [], ...body ? [body] : []].map(area => measureDrawings(area, stageRect, zoom, segmenter));
-    return {x, y, w, h, radius: source.type === 'virtual' && !shown ? 4 : 6,
+    const photoSlots=includePhotos?[...element.querySelectorAll('.tree-markdown-image-slot')].flatMap(slot=>{
+      const target=treeImageTargets.get(slot),r=slot.getBoundingClientRect(),visible=displayedTreeImages.get(slot);
+      const displayed=visible&&visible.scope===imageScope&&visible.image.isConnected&&visible.image.complete&&visible.image.naturalWidth>0?visible.blob:null;
+      return target&&r.width&&r.height?[{slot,target,displayed,x:(r.left-stageRect.left)/zoom,y:(r.top-stageRect.top)/zoom,
+        w:r.width/zoom,h:r.height/zoom}]:[];
+    }):null;
+    return {x, y, w, h, ...photoSlots&&{photoSlots}, radius: source.type === 'virtual' && !shown ? 4 : 6,
       color: getComputedStyle(element).getPropertyValue('--node-background').trim(),
       shapes: body ? measureShapes(body, stageRect, zoom) : [],
       tasks: [...shown ? measureTasks(label, stageRect, zoom) : [], ...body ? measureTasks(body, stageRect, zoom) : []],
       paths: drawings.flatMap(({paths}) => paths),
-      lines: [...drawings.flatMap(({lines}) => lines), ...label ? measureLabel(label, stageRect, zoom, metrics, range, segmenter) : [],
-        ...body ? measureLabel(body, stageRect, zoom, metrics, range, segmenter) : []]};
+      lines: [...drawings.flatMap(({lines}) => lines), ...label ? measureLabel(label, stageRect, zoom, metrics, range, segmenter,includePhotos) : [],
+        ...body ? measureLabel(body, stageRect, zoom, metrics, range, segmenter,includePhotos) : []]};
   });
   return {wires, boxes};
 }

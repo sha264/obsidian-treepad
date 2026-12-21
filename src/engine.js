@@ -65,7 +65,7 @@ export const staleTreeEdit = translate('ja', 'staleTreeEdit');
 /** @typedef {{source: string, urls: Map<string, string>}} LinkDefinitions The link reference definitions of a document
  *  (`[id]: url`): their Markdown, given to each label's parsing, and their destinations by identifier. */
 /** @typedef {{text: string, roots: MarkdownNode[], nodes: MarkdownNode[], headings: HeadingNode[],
- *  listItemStarts: Set<number>, blocks: BlockNode[], hasBlocks?: boolean, definitions?: LinkDefinitions, editBlock?: string, editBlockCode?: string}} ParsedDocument */
+ *  listItemStarts: Set<number>, blocks: BlockNode[], hasBlocks?: boolean, definitions?: LinkDefinitions, editBlock?: string, editBlockCode?: string, treeFocusOffset?: number}} ParsedDocument */
 
 export function mixedLineEndings(text) {
   const hasCRLF = text.includes('\r\n');

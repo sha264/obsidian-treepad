@@ -1,3 +1,5 @@
+import {displayedTreeImages,treeImageTargets} from './tree-raster-export.js';
+import {IMAGE_CAPACITY,imageRetryDelay,photoRetryAfter} from './local-image-budget.js';
 import {parseBlocks, parseInline} from './engine.js';
 import {treeWirePath} from './tree-layout.js';
 import {markdownLink, obsidianTagSource, wikiLink, wikiLinkAt, wikiLinkName} from './links.js';
@@ -190,7 +192,7 @@ function diagramElement(document, source, diagrams, font) {
  * Inline Markdown as DOM nodes. `parse` reads the source; the returned `append` adds inline parts of `parts`.
  * @param {(raw: string) => any[]} parse @param {LabelOptions} options
  */
-function inlineRenderer(document, raw, parse, missingImage, showLiteral, {obsidianSyntax = false, definitions = null, lines = false, math = null}) {
+function inlineRenderer(document, raw, parse, missingImage, showLiteral, {obsidianSyntax = false, definitions = null, lines = false, math = null, resolveLocalImage = null, claimImage = null, canResolveLocalImage = null, observeLocalImage = null, localImageScope = ()=>null}) {
   // `inLink`: inside a link, where another link cannot nest; its wikilinks stay text.
   function append(parent, parts, inLink = false) {
     for (const part of parts ?? []) {
@@ -205,7 +207,48 @@ function inlineRenderer(document, raw, parse, missingImage, showLiteral, {obsidi
         append(link, part.children, true);
         parent.appendChild(link);
       } else if (part.type === 'image' || part.type === 'imageReference') {
-        parent.appendChild(part.alt ? document.createTextNode(part.alt) : missingImage());
+        const target = part.type === 'image' ? part.url : definitions?.urls.get(part.identifier);
+        // Input only identifies the image. The host must return a previously authorized,
+        // host-owned blob URL. Never assign a Markdown URL directly to an image element.
+        if(target&&resolveLocalImage&&observeLocalImage&&canResolveLocalImage?.(target)){
+          const box=document.createElement('span');
+          // Keep the same text geometry in both the fallback and hydrated states. The shared
+          // export walker measures this label even when the visible photo covers it.
+          const fallback=document.createElement('span');
+          fallback.appendChild(part.alt ? document.createTextNode(part.alt) : missingImage());
+          box.className='tree-markdown-image-slot';
+          treeImageTargets.set(box,target);
+          Object.assign(box.style,{display:'inline-flex',position:'relative',verticalAlign:'middle',overflow:'hidden',
+            alignItems:'center',justifyContent:'center',width:parts.length===1?'160px':'112px',height:parts.length===1?'100px':'68px'});
+          box.appendChild(fallback);parent.appendChild(box);
+          let request;
+          observeLocalImage(box,async current=>{
+            request?.release();
+            const scope=localImageScope();
+            request=resolveLocalImage(target);
+            const blob=await request.loaded;
+            if(!current())return;
+            if(!(blob instanceof Blob)){
+              request?.release();request=null;
+              const retry=imageRetryDelay(blob);
+              return retry?photoRetryAfter(retry):(blob===IMAGE_CAPACITY?false:true);
+            }
+            const lease=await claimImage?.(blob,box);
+            if(!lease){request?.release();request=null;return false;}
+            if(!current()){lease.cancel();return;}
+            const image=document.createElement('img');
+            image.className='tree-markdown-image';image.alt=part.alt||'';
+            Object.assign(image.style,{position:'absolute',inset:'0',width:'100%',height:'100%',objectFit:'contain'});
+            image.src=lease.url;
+            fallback.style.visibility='hidden';
+            box.appendChild(image);
+            displayedTreeImages.set(box,{image,blob,scope});
+            lease.commit(image);
+            return true;
+          },()=>{displayedTreeImages.delete(box);box.querySelector('img.tree-markdown-image')?.remove();fallback.style.visibility='';request?.release();request=null});
+        }else{
+          parent.appendChild(part.alt ? document.createTextNode(part.alt) : missingImage());
+        }
       } else if (part.type === 'inlineMath') {
         parent.appendChild(math ? mathElement(document, part, math) : document.createTextNode(mathSource(part)));
       } else if (part.type === 'break') {
