@@ -4,7 +4,7 @@ import {Prec, RangeSet, StateEffect, StateField, type ChangeDesc, type EditorSta
 import {Decoration, EditorView, GutterMarker, gutterLineClass, keymap} from '@codemirror/view';
 import {
   addIcon, App, editorInfoField, FileSystemAdapter, ItemView, MarkdownView, Menu, Modal, normalizePath, Notice, Platform, Plugin, PluginSettingTab, requestUrl, Scope, Setting, TFile, View,
-  type Editor, type ViewState, type ViewStateResult, type WorkspaceLeaf
+  type Editor, type SettingDefinitionItem, type ViewState, type ViewStateResult, type WorkspaceLeaf
 } from 'obsidian';
 import {attachBranchExportFormats} from '../../src/branch-export-format.js';
 import {documentFilename} from '../../src/document-download.js';
@@ -1343,27 +1343,32 @@ class TreepadSettingTab extends PluginSettingTab {
     super(app, plugin);
   }
 
-  display() {
-    this.containerEl.empty();
-    new Setting(this.containerEl)
-      .setName(t('showBlocks'))
-      .setDesc(t('showBlocksDescription'))
-      .addToggle(toggle => toggle.setValue(this.plugin.showBlocks).onChange(on => this.plugin.setShowBlocks(on)));
-    new Setting(this.containerEl)
-      .setName(t('multicolorMarks'))
-      .setDesc(t('multicolorMarksDescription'))
-      .addToggle(toggle => toggle.setValue(this.plugin.markPalette).onChange(on => this.plugin.setMarkPalette(on)));
-    new Setting(this.containerEl)
-      .setName(t('internalClipboard'))
-      .setDesc(t('internalClipboardDescription'))
-      .addToggle(toggle => toggle.setValue(this.plugin.internalClipboardSetting).onChange(async on => {
-        toggle.setDisabled(true);
-        try {
-          if (!await this.plugin.setInternalClipboard(on)) toggle.setValue(this.plugin.internalClipboardSetting);
-        } finally { toggle.setDisabled(false); }
-      }));
-    new Setting(this.containerEl)
-      .setName(t('internalClipboardRecoveryTitle'))
-      .addButton(button => button.setButtonText(t('internalClipboardRecoveryView')).onClick(() => void this.plugin.showInternalClipboardRecovery()));
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return [
+      {
+        name: t('showBlocks'),
+        desc: t('showBlocksDescription'),
+        render: setting => { setting.addToggle(toggle => toggle.setValue(this.plugin.showBlocks).onChange(on => this.plugin.setShowBlocks(on))); },
+      },
+      {
+        name: t('multicolorMarks'),
+        desc: t('multicolorMarksDescription'),
+        render: setting => { setting.addToggle(toggle => toggle.setValue(this.plugin.markPalette).onChange(on => this.plugin.setMarkPalette(on))); },
+      },
+      {
+        name: t('internalClipboard'),
+        desc: t('internalClipboardDescription'),
+        render: setting => { setting.addToggle(toggle => toggle.setValue(this.plugin.internalClipboardSetting).onChange(async on => {
+          toggle.setDisabled(true);
+          try {
+            if (!await this.plugin.setInternalClipboard(on)) toggle.setValue(this.plugin.internalClipboardSetting);
+          } finally { toggle.setDisabled(false); }
+        })); },
+      },
+      {
+        name: t('internalClipboardRecoveryTitle'),
+        render: setting => { setting.addButton(button => button.setButtonText(t('internalClipboardRecoveryView')).onClick(() => void this.plugin.showInternalClipboardRecovery())); },
+      },
+    ];
   }
 }
