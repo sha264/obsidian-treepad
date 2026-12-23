@@ -4,7 +4,7 @@ import {createImageBudget,createImagePresentation,imageRetryDelay} from './local
 import {createDraftNode, createTreeRoot, createTreeView, layoutTree, subtreeBounds} from './tree-layout.js';
 import {openExternalLink, positionTreeElements, renderTreeBlock, renderTreeLabel} from './tree-dom.js';
 import {measureTreeForExport} from './tree-export-layout.js';
-import {copySubtree, cutSubtreeToClipboard, getSubtreePaste, readDurableSubtreePaste, readSubtreePaste, subtreeClipboardMessage} from './subtree-clipboard.js';
+import {classifyProtectedIosPaste, copySubtree, cutSubtreeToClipboard, getSubtreePaste, readDurableSubtreePaste, readSubtreePaste, subtreeClipboardMessage} from './subtree-clipboard.js';
 import {appendControlIcon, clipboardControls, fitNodeInput, makeTaskCheckbox} from './tree-controls.js';
 import {attachDesktopTreeInput, attachTouchTreeInput, createTreeViewport} from './tree-viewport.js';
 import {createTreeMotion} from './tree-motion.js';
@@ -62,6 +62,9 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
   obsidianSyntax = false, multicolorMarks = false, showBlocks = false, canResolveLocalImage = (_path) => true, resolveLocalImage = /** @type {((source: string) => Promise<Blob|null|{retryAfter:number}|undefined>) | null} */ (null), math = /** @type {import('./tree-dom.js').MathRenderer | null} */ (null), diagrams = /** @type {import('./tree-dom.js').DiagramRenderer | null} */ (null),
   drawingFormats = ['svg'],
   internalSubtreeClipboard = false,
+  protectedIosNodeCut = false,
+  clipboardRecoveryAccess = /** @type {{cancel:()=>void,refresh:()=>Promise<void>,ticket:(key:string)=>any,paste:(ticket:any,current:()=>boolean,apply:(entry:any)=>any)=>Promise<boolean>}|null} */ (null),
+  readProtectedIosNodeClipboard = /** @type {(() => Promise<{text:string,html:string}>) | null} */ (null),
   durableSubtreeClipboard = /** @type {import('./subtree-clipboard.js').DurableSubtreeClipboard|null} */ (null),
   allowImageClipboard = () => false,
   allowSvgImageClipboard = () => false,
@@ -330,6 +333,11 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
   let textEditor;
   let pendingLinkTimer=0, suppressDragClick=false;
   let documentRevision=0;
+  let iosCut=null,iosCutEpoch=0,iosCutInFlight=false,iosPastePending=false,iosTargetRevision=0,iosSelected=null;
+  function invalidateIosCut(){iosCutEpoch++;iosCut=null;}
+  if(protectedIosNodeCut)viewport.ownerDocument.addEventListener('visibilitychange',()=>{
+   if(viewport.ownerDocument.hidden){invalidateIosCut();iosTargetRevision++;}
+  },{signal});
   const elementNodes=new WeakMap();
   // The press on each move button: its click acts only on the node and document it was pressed on.
   const movePresses=new WeakMap();
@@ -350,6 +358,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    if(n!==virtualRoot&&revealEditor&&editor.text===doc.text)editor.reveal(n.start,n.end,focusEditor);
   }
   function setSelected(){
+   if((protectedIosNodeCut||clipboardRecoveryAccess) && iosSelected!==activeNodeStart){iosSelected=activeNodeStart;iosTargetRevision++;}
    const active=doc.nodes.find(n=>n.start===activeNodeStart),descendants=new Set();
    const collect=n=>{for(const child of n.children){descendants.add(child.start);collect(child)}};
    if(active)collect(active);
@@ -434,16 +443,22 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    return shown;
   }
   async function copyNode(target) {
+   clipboardRecoveryAccess?.cancel();
+   if(protectedIosNodeCut)invalidateIosCut();
    try {
     const root = target === virtualRoot;
-    const result = root ? await copySubtree(target, renderInlineFragment, editor.sourceText, Boolean(readClipboard), internalSubtreeClipboard, durableSubtreeClipboard)
-     : await copySubtree(nodeWithBlocks(doc, target), renderInlineFragment, copySubtreeText(doc, target), Boolean(readClipboard), internalSubtreeClipboard, durableSubtreeClipboard);
-    toast(subtreeClipboardMessage('copy', result, root, getLanguage(), internalSubtreeClipboard));
+    const result = root ? await copySubtree(target, renderInlineFragment, editor.sourceText, Boolean(readClipboard), internalSubtreeClipboard, durableSubtreeClipboard, protectedIosNodeCut)
+     : await copySubtree(nodeWithBlocks(doc, target), renderInlineFragment, copySubtreeText(doc, target), Boolean(readClipboard), internalSubtreeClipboard, durableSubtreeClipboard, protectedIosNodeCut);
+    toast(subtreeClipboardMessage('copy', result, root, getLanguage(), internalSubtreeClipboard&&!protectedIosNodeCut));
    } catch (error) { toast(error instanceof EditError ? t(error.code) : t('copyFailed')); }
   }
   async function cutNode(target) {
+   clipboardRecoveryAccess?.cancel();
    if (editing || drag?.active || treeEditBlocked() || !isCurrent(target)) return;
    if (editor.text !== doc.text) { toast(t('cutSourceChanged')); return; }
+   if(protectedIosNodeCut&&iosCutInFlight)return;
+   if(protectedIosNodeCut){invalidateIosCut();iosCutInFlight=true;}
+   const iosEpoch=iosCutEpoch;
    const pressedDoc = doc, pressedKey = documentKey();
    // The note can change, or another one open, while the clipboard is written before the cut.
    const commit = change => {
@@ -457,9 +472,15 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     const original = root ? text : editor.sourceText.includes('\r\n') ? removed.replaceAll('\n', '\r\n') : removed;
     const result = await cutSubtreeToClipboard(root ? target : nodeWithBlocks(doc, target), renderInlineFragment, text, original,
      () => commit(change),
-     preserveHeadingOnCut || viewport.dataset.input === 'touch', Boolean(readClipboard), internalSubtreeClipboard, durableSubtreeClipboard);
+     preserveHeadingOnCut || viewport.dataset.input === 'touch', Boolean(readClipboard), internalSubtreeClipboard, durableSubtreeClipboard, protectedIosNodeCut);
+    if(protectedIosNodeCut&&result?.cutId&&iosEpoch===iosCutEpoch&&documentKey()===pressedKey){
+     const known={id:result.cutId,key:pressedKey,body:editor.text,revision:documentRevision,status:'pending'};
+     iosCut=known;
+     void result.nativeOutcome.then(status=>{if(iosCut===known)known.status=status;});
+    }
     if (result) toast(subtreeClipboardMessage('cut', result, root, getLanguage(), internalSubtreeClipboard));
    } catch (error) { toastEditError(error); }
+   finally{if(protectedIosNodeCut)iosCutInFlight=false;void clipboardRecoveryAccess?.refresh();}
   }
   function applyNodeRemoval(target,change){
    return applyText(change,nextSiblingAfterRemoval(doc,target,change));
@@ -538,10 +559,59 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
    try{return applyNodeRemoval(target,deleteNode(doc,target))}
    catch(error){toastEditError(error);return false}
   }
-  async function pasteNode(target) {
+  async function pasteProtectedIosNode(target,trusted){
+   if(!trusted||iosPastePending)return;
+   if(iosCutInFlight){toast(t('clipboardBusy'));return;}
+   if(!durableSubtreeClipboard){toast(t('internalClipboardStorageFailed'));return;}
+   const key=documentKey(),pressedDoc=doc,revision=documentRevision,targetRevision=iosTargetRevision;
+   let known=iosCut;
+   if(known && (known.key!==key||known.body!==editor.text||known.revision!==revision)){
+    invalidateIosCut();known=null;
+   }
+   if(known?.status==='pending'){toast(t('clipboardBusy'));return;}
+   const epoch=iosCutEpoch;
+   const current=()=>!editing&&!treeEditBlocked()&&!drag?.active&&doc===pressedDoc&&documentKey()===key&&
+    editor.text===doc.text&&documentRevision===revision&&iosTargetRevision===targetRevision&&iosCutEpoch===epoch&&isCurrent(target);
+   iosPastePending=true;
+   try {
+    let entry;
+    const useCut=known?.status==='failed';
+    if(useCut){
+     entry=await readDurableSubtreePaste(durableSubtreeClipboard,true);
+     if(iosCut!==known||entry.cutId!==known.id){toast(t('clipboardUncertain'));return;}
+    }else{
+     if(!readProtectedIosNodeClipboard){toast(t('clipboardReadFailed'));return;}
+     let native;
+     try { native=await readProtectedIosNodeClipboard(); }
+     catch { if(current())toast(t('clipboardReadFailed'));return; }
+     if(!current()){toast(t('pasteTargetChanged'));return;}
+     const confirmed=await durableSubtreeClipboard.read(true);
+     entry=classifyProtectedIosPaste(native,confirmed);
+    }
+    if(!current()){toast(t('pasteTargetChanged'));return;}
+    if(await pasteEntry(target,()=>entry) && iosCut===known && known)invalidateIosCut();
+   }catch(error){toastEditError(error)}
+   finally{iosPastePending=false;}
+  }
+  async function pasteNode(target, trusted=false) {
    // A block has no children. Its button does nothing, and the clipboard is not even read (#314).
    if (target.type === 'block' || editing || treeEditBlocked() || !isCurrent(target)) return;
    if (editor.text !== doc.text) { toast(t('pasteTargetChanged')); return; }
+   let recovery;
+   try{recovery=clipboardRecoveryAccess?.ticket(documentKey());}
+   catch(error){toastEditError(error);return;}
+   if(recovery){
+    if(!trusted||iosPastePending)return;
+    const pinnedDoc=doc,key=documentKey(),epoch=iosTargetRevision;
+    const current=()=>!editing&&!drag?.active&&!treeEditBlocked()&&doc===pinnedDoc&&editor.text===doc.text&&
+      documentKey()===key&&iosTargetRevision===epoch&&isCurrent(target);
+    iosPastePending=true;
+    try{await clipboardRecoveryAccess.paste(recovery,current,entry=>pasteEntry(target,()=>entry));}
+    catch(error){toastEditError(error);}
+    finally{iosPastePending=false;}
+    return;
+   }
+   if(protectedIosNodeCut){await pasteProtectedIosNode(target,trusted);return;}
    const durable=internalSubtreeClipboard ? durableSubtreeClipboard : null;
    if (internalSubtreeClipboard && !durable) { pasteEntry(target, () => getSubtreePaste(true)); return; }
    if (!readClipboard && !durable) { pasteEntry(target, getSubtreePaste); return; }
@@ -563,8 +633,8 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     else if(target===virtualRoot)change=wholeDocument?appendDocument(doc,text):pasteSubtreeAt(doc,null,text,'child',heading,options);
     else if(preserveHeadingOnCut||viewport.dataset.input==='touch')change=pasteSubtreeAt(doc,target,text,'child',heading,options);
     else change=pasteSubtree(doc,target,text,options);
-    applyText(change);
-   } catch (error) { toastEditError(error); }
+    return applyText(change);
+   } catch (error) { toastEditError(error);return false; }
   }
   // Changes a node's mark (`color` undefined toggles the orange flag), keeping the touch actions on the node and,
   // when asked, putting the focus back on its mark button.
@@ -827,7 +897,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     appendControlIcon(button,action);
     button.addEventListener('pointerdown',e=>e.stopPropagation());
     button.addEventListener('dblclick',e=>e.stopPropagation());
-    button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();handler(current())});
+    button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();handler(current(),e.isTrusted)});
     controls.append(button);
    }
    // Reordering instead of the clipboard: a thin line sets the pair apart (tree.css). A direction that cannot move is
@@ -1431,6 +1501,7 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
   treeLock?.addEventListener('click',()=>{
    if(editing||!onTreeLockChange(!treeLocked))return;
    treeLocked=!treeLocked;
+   if(protectedIosNodeCut||clipboardRecoveryAccess)iosTargetRevision++;
    if(treeLocked)cancelInteraction();
    treeLock.setAttribute('aria-pressed',String(treeLocked));
    if(doc)draw();
@@ -1480,6 +1551,8 @@ export function createTree(root, editor, {t, getLanguage, toast, compactTouchLay
     }
     function reset(){
    imageBudget?.stop();imagePresentation?.stop();imageBudget=imagePresentation=null;imageLoader?.reset();
+      if(protectedIosNodeCut)invalidateIosCut();
+      clipboardRecoveryAccess?.cancel();
       documentRevision++;
       cancelInteraction();
       cancelAnimationFrame(renderFrame);

@@ -1126,6 +1126,10 @@ export function pasteSubtree(doc, node, clipboardText, {asBlocks = false} = {}) 
   const keepBlocks = asBlocks && doc.hasBlocks;
   const source = keepBlocks || parser.parse(text).children.every(block => block.type === 'list') ? text : asListItem(text, asBlocks);
 
+  return pasteChildSource(doc, node, source);
+}
+
+function pasteChildSource(doc, node, source, paragraphs = false) {
   const isHeading = node.type === 'heading';
   const headingPrefix = isHeading ? doc.text.slice(node.start, offsetOf(node.ast)) : '';
   const quote = !isHeading ? node.blockPrefix : headingPrefix.includes('>') ? headingPrefix : '';
@@ -1133,7 +1137,9 @@ export function pasteSubtree(doc, node, clipboardText, {asBlocks = false} = {}) 
   const eol = eolOf(doc.text);
   const content = placeSource(source, parser.parse(source), {start: 0, end: source.length}, {},
     {quote, indent: indentSize(indentText, indentSize(quote)), indentText}).replaceAll('\n', eol);
-  const at = isHeading ? headingListEnd(node) : node.end;
+  const at = isHeading
+    ? (paragraphs ? node.children.find(child => child.type === 'heading')?.start ?? node.end : headingListEnd(node))
+    : node.end;
   const before = doc.text.slice(0, at);
   const blank = quote.trimEnd() + eol;
   // In a quote, a line with its markers alone is blank.
@@ -1199,7 +1205,7 @@ export function pasteSubtreeAt(doc, node, clipboardText, placement, headingText,
 
 /**
  * Pastes Markdown copied outside Treepad as the last children of a node, or at the top level without one. It must be
- * a branch and nothing else: lists, or sections that start with their heading. Below a heading, sections stay sections;
+ * a list, a paragraph, or sections that start with their heading. Below a heading, sections stay sections;
  * below an item they become items, as when a heading is pasted there. Anything that would not read the same in its new
  * place is refused.
  * @param {ParsedDocument} doc @param {MarkdownNode|null} node @param {string} clipboardText
@@ -1216,7 +1222,8 @@ export function pasteMarkdownBranch(doc, node, clipboardText) {
   // As below another text: `---` at the very start opens no frontmatter.
   const blocks = parser.parse('\n' + text).children;
   const sections = blocks[0]?.type === 'heading';
-  if (!sections && !blocks.every(block => block.type === 'list')) reject('clipboardNotBranch');
+  const paragraphs = blocks.length > 0 && blocks.every(block => block.type === 'paragraph');
+  if (!sections && !paragraphs && !blocks.every(block => block.type === 'list')) reject('clipboardNotBranch');
   const source = readAlone(doc, text);
   if (source.editBlock) reject('clipboardNotBranch');
 
@@ -1224,6 +1231,7 @@ export function pasteMarkdownBranch(doc, node, clipboardText) {
     if (!node || node.type === 'heading') return pasteSubtreeAt(doc, node, text, 'child', text);
     return pasteSubtree(doc, node, source.roots.map(root => copySubtreeText(source, root)).join('\n'));
   }
+  if (paragraphs && node) return pasteChildSource(doc, node, text, true);
   if (node) return pasteSubtree(doc, node, text);
   const eol = eolOf(doc.text);
   const at = doc.headings[0]?.start ?? doc.text.length;

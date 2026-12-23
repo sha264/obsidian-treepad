@@ -19,6 +19,7 @@ import {createTreePdf} from '../../src/pdf-export.js';
 import {createTreePng} from '../../src/png-export.js';
 import {fromKeyboard} from '../../src/drawing-svg.js';
 import {createInternalClipboardStore} from './internal-clipboard-store.js';
+import {createClipboardRecoveryAccess} from './clipboard-recovery-access.js';
 import {normalizeTreeExportPhoto} from '../../src/local-image-preview.js';
 import {createImageByteRate,photoRetryAfter} from '../../src/local-image-budget.js';
 import {readVaultImage,safeImagePath} from './local-images.js';
@@ -171,6 +172,16 @@ async function readClipboard() {
   return {text: await read('text/plain'), html: await read('text/html')};
 }
 
+/** Read one item so a Treepad marker cannot be paired with a different item's text. */
+async function readProtectedIosClipboardItem() {
+  const items = await navigator.clipboard.read();
+  const item = items.find(each => each.types.includes('text/plain'));
+  if (!item) return {text: '', html: ''};
+  const text = await (await item.getType('text/plain')).text();
+  const html = item.types.includes('text/html') ? await (await item.getType('text/html')).text() : '';
+  return {text, html};
+}
+
 class TreepadView extends ItemView {
   private tree: ReturnType<typeof createTree> | null = null;
   private file: TFile | null = null;
@@ -258,6 +269,9 @@ class TreepadView extends ItemView {
       t, getLanguage: () => language, toast: (message: string) => this.showToast(message),
       compactTouchLayout: {get matches() { return phoneLayout(); }}, allowTouch: Platform.isMobile,
       internalSubtreeClipboard: this.plugin.internalClipboardActive,
+      protectedIosNodeCut: this.plugin.internalClipboardActive,
+      clipboardRecoveryAccess: this.plugin.clipboardRecoveryAccess,
+      readProtectedIosNodeClipboard: this.plugin.internalClipboardActive && typeof navigator.clipboard?.read === 'function' ? readProtectedIosClipboardItem : null,
       durableSubtreeClipboard: this.plugin.internalClipboardActive ? this.plugin.internalClipboardStore : null,
       allowImageClipboard: () => !Platform.isMobile,
       allowPointerBranchExport: true, exportBranch: capture => void this.previewBranchExport(capture),
@@ -894,7 +908,8 @@ export default class TreepadPlugin extends Plugin {
   /** Active mode is frozen until the plugin is loaded again; pending gestures keep their mode. */
   internalClipboardActive = false;
   readonly internalClipboardStore = createInternalClipboardStore();
-  internalClipboardSetting = false;
+  readonly clipboardRecoveryAccess = createClipboardRecoveryAccess(this.internalClipboardStore);
+  private legacyInternalClipboardSetting: boolean | undefined;
   private settingsWrite: Promise<void> = Promise.resolve();
 
   async onload() {
@@ -904,8 +919,24 @@ export default class TreepadPlugin extends Plugin {
     this.alignByDepth = saved.alignByDepth === true;
     this.markPalette = saved.markPalette === true;
     this.showBlocks = saved.showBlocks !== false;
-    this.internalClipboardActive = this.internalClipboardSetting = saved.internalClipboard === true;
+    this.legacyInternalClipboardSetting = typeof saved.internalClipboard === 'boolean' ? saved.internalClipboard : undefined;
+    this.internalClipboardActive = Platform.isIosApp || this.legacyInternalClipboardSetting === true;
     this.addSettingTab(new TreepadSettingTab(this.app, this));
+    void this.clipboardRecoveryAccess.refresh();
+    this.registerDomEvent(window, 'focus', () => void this.clipboardRecoveryAccess.refresh());
+    this.registerDomEvent(document, 'visibilitychange', () => {
+      if (document.hidden) this.clipboardRecoveryAccess.cancel();
+      else void this.clipboardRecoveryAccess.refresh();
+    });
+    this.addCommand({
+      id: 'review-pending-treepad-cut',
+      name: t('internalClipboardRecoveryTitle'),
+      checkCallback: checking => {
+        if (!this.clipboardRecoveryAccess.available()) return false;
+        if (!checking) void this.showInternalClipboardRecovery();
+        return true;
+      }
+    });
     this.registerView(VIEW_TYPE, leaf => new TreepadView(leaf, this));
     this.registerMarkdownPostProcessor((element, context) => {
       const section = context.getSectionInfo(element);
@@ -947,10 +978,12 @@ export default class TreepadPlugin extends Plugin {
       }))))
     ]);
     this.registerEvent(this.app.workspace.on('file-open', file => {
+      this.clipboardRecoveryAccess.watchNote(file?.extension==='md'?file.path:null);
       if (file?.extension === 'md') this.follow(file);
     }));
     this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
       if (leaf?.view instanceof MarkdownView && leaf.view.file) {
+        this.clipboardRecoveryAccess.watchNote(leaf.view.file.path);
         this.lastView = leaf.view;
         this.pairNote(leaf);
         this.follow(leaf.view.file);
@@ -999,23 +1032,23 @@ export default class TreepadPlugin extends Plugin {
     void this.saveSettings().catch(() => new Notice(t('editFailed')));
   }
 
-  async setInternalClipboard(on: boolean) {
-    const previous = this.internalClipboardSetting;
-    this.internalClipboardSetting = on;
-    try { await this.saveSettings(); return true; }
-    catch {
-      this.internalClipboardSetting = previous;
-      new Notice(t('editFailed'));
-      return false;
-    }
-  }
-
   async showInternalClipboardRecovery() {
-    if(!canReviewSubtreeRecovery()){new Notice(t('clipboardBusy'));return;}
+    const targetKey=this.currentFile()?.path;
+    const review=this.clipboardRecoveryAccess.beginReview(targetKey);
+    if(!canReviewSubtreeRecovery()){
+      this.clipboardRecoveryAccess.dismissReview(review);
+      new Notice(t('clipboardBusy'));return;
+    }
     try {
       const pending = await this.internalClipboardStore.recovery();
-      if (!pending) { new Notice(t('internalClipboardRecoveryEmpty')); return; }
+      if(!this.clipboardRecoveryAccess.isReviewing(review)||this.currentFile()?.path!==targetKey)return;
+      if (!pending) {
+        this.clipboardRecoveryAccess.dismissReview(review);
+        void this.clipboardRecoveryAccess.refresh();
+        new Notice(t('internalClipboardRecoveryEmpty'));return;
+      }
       const modal = new Modal(this.app);
+      modal.onClose=()=>this.clipboardRecoveryAccess.dismissReview(review);
       modal.setTitle(t('internalClipboardRecoveryTitle'));
       modal.contentEl.createEl('p', {text:t('internalClipboardRecoveryWarning')});
       const source = modal.contentEl.createEl('textarea', {text:pending.original});
@@ -1028,7 +1061,8 @@ export default class TreepadPlugin extends Plugin {
           button.setDisabled(true);
           try {
             if(!canReviewSubtreeRecovery()){new Notice(t('clipboardBusy'));button.setDisabled(false);return;}
-            await this.internalClipboardStore.recover(pending.id);
+            if(!targetKey||this.currentFile()?.path!==targetKey){new Notice(t('pasteTargetChanged'));button.setDisabled(false);return;}
+            this.clipboardRecoveryAccess.arm(review,pending.id);
             modal.close();
             new Notice(t('internalClipboardRecoverySaved'));
           } catch {
@@ -1037,13 +1071,13 @@ export default class TreepadPlugin extends Plugin {
           }
         }));
       modal.open();
-    } catch { new Notice(t('internalClipboardStorageFailed')); }
+    } catch { this.clipboardRecoveryAccess.dismissReview(review);new Notice(t('internalClipboardStorageFailed')); }
   }
 
   private saveSettings() {
     const write = this.settingsWrite.then(() => this.saveData({
       alignByDepth: this.alignByDepth, markPalette: this.markPalette, showBlocks: this.showBlocks,
-      ...(this.internalClipboardSetting && {internalClipboard: true})
+      ...(this.legacyInternalClipboardSetting !== undefined && {internalClipboard: this.legacyInternalClipboardSetting})
     }));
     this.settingsWrite = write.catch(() => {});
     return write;
@@ -1355,20 +1389,7 @@ class TreepadSettingTab extends PluginSettingTab {
         desc: t('multicolorMarksDescription'),
         render: setting => { setting.addToggle(toggle => toggle.setValue(this.plugin.markPalette).onChange(on => this.plugin.setMarkPalette(on))); },
       },
-      {
-        name: t('internalClipboard'),
-        desc: t('internalClipboardDescription'),
-        render: setting => { setting.addToggle(toggle => toggle.setValue(this.plugin.internalClipboardSetting).onChange(async on => {
-          toggle.setDisabled(true);
-          try {
-            if (!await this.plugin.setInternalClipboard(on)) toggle.setValue(this.plugin.internalClipboardSetting);
-          } finally { toggle.setDisabled(false); }
-        })); },
-      },
-      {
-        name: t('internalClipboardRecoveryTitle'),
-        render: setting => { setting.addButton(button => button.setButtonText(t('internalClipboardRecoveryView')).onClick(() => void this.plugin.showInternalClipboardRecovery())); },
-      },
+
     ];
   }
 }

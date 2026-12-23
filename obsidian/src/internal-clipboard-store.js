@@ -73,7 +73,17 @@ export function createInternalClipboardStore(openStore = () => globalThis.indexe
 
   return {
     exclusive,
-    read: () => access(state=>state.confirmed,false),
+    read: (strict = false) => access(state=>{
+      if(!strict)return state.confirmed;
+      if(!state || !Number.isSafeInteger(state.serial) || state.serial<0)throw unavailable();
+      if(state.pending!==null){
+        if(!state.pending || state.pending.id!==state.serial)throw unavailable();
+        throw uncertain();
+      }
+      if(state.confirmed===null)return null;
+      if(typeof state.confirmed?.text!=='string')throw unavailable();
+      return state.confirmed;
+    },false),
     recovery: () => access(state=>state.pending,false),
     /** @param {BranchEntry} entry */
     copy: entry => exclusive(()=>access(state=>{ if(state.pending)throw uncertain(); state.confirmed=entry; },true)),
@@ -91,7 +101,7 @@ export function createInternalClipboardStore(openStore = () => globalThis.indexe
     finish(id,applied) {
       return access(state=>{
         if(state.pending?.id!==id)throw uncertain();
-        if(applied)state.confirmed=state.pending.entry;
+        if(applied)state.confirmed={...state.pending.entry,cutId:id};
         state.pending=null;
       },true);
     },
