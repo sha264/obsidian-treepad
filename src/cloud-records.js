@@ -26,6 +26,19 @@ export const metadataPending = record => isCloud(record) && !untouchedCloud(reco
 export const cloudPending = record => metadataPending(record) || (isCloud(record) && !!record.cloud?.unsaved);
 
 /**
+ * The sync state of a cloud document, shown on its mark (#437): `overLimit` (its text is over 1 MB, so it is not sent
+ * and stays on this device), `quotaExceeded` (the server did not store it: the account's total is reached), `pending`
+ * (a change the server does not have yet) or `saved`. `status` is what this window knows of its open text
+ * (cloud-documents.js `status`), which may be ahead of the record.
+ */
+export function cloudState(record, status) {
+  if (!isCloud(record)) return null;
+  if (record.cloud?.overLimit || status?.overLimit) return 'overLimit';
+  if (record.cloud?.quotaExceeded) return 'quotaExceeded';
+  return cloudPending(record) ? 'pending' : 'saved';
+}
+
+/**
  * Which records this window may show: documents on this device always, cloud documents only for the account
  * signed in. Another account's cloud documents stay in IndexedDB (with any unsent edits) but are never shown or sent.
  */

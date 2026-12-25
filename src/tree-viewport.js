@@ -221,6 +221,20 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate, {onTra
     render();
   }
 
+  function reveal({x, y, width, height}) {
+    const bounds = viewport.getBoundingClientRect();
+    if (bounds.width < 50 || bounds.height < 50) return;
+    commitWheelZoom();
+    stopAnimation();
+    const toolbar = viewport.querySelector('.previewtools')?.getBoundingClientRect();
+    const top = Math.max(12, (toolbar?.height ? toolbar.bottom - bounds.top : 0) + 12);
+    const bottom = bounds.height - 12;
+    const horizontalCenter = bounds.width / 2;
+    const verticalCenter = bottom > top ? (top + bottom) / 2 : bounds.height / 2;
+    moveSmoothly({scale, x: horizontalCenter - (x + width / 2) * scale,
+      y: verticalCenter - (y + height / 2) * scale});
+  }
+
   function panBy(deltaX, deltaY, motion) {
     if (motion && !deltaX && !deltaY) return;
     noteManualMotion(motion);
@@ -283,7 +297,7 @@ export function createTreeViewport(viewport, stage, zoomLabel, translate, {onTra
     if (dx || dy) panBy(dx, dy);
   }
 
-  return {fit, render, localizeZoomLabel, setFitSelection, panBy, startZoom, zoomBetween, keepEditorVisible, focusNode, setTouchInput, stopAnimation, cancelWheelZoom, finishManualMotion,
+  return {fit, reveal, render, localizeZoomLabel, setFitSelection, panBy, startZoom, zoomBetween, keepEditorVisible, focusNode, setTouchInput, stopAnimation, cancelWheelZoom, finishManualMotion,
     editScale, get scale() { return scale; }, get camera() { return {x: offsetX, y: offsetY, scale}; }};
 
 }
@@ -318,7 +332,7 @@ export function attachDesktopTreeInput(viewport, camera, {basicTouch = false, si
 
   viewport.addEventListener('pointerdown', event => {
     if ((!basicTouch && event.pointerType === 'touch') || event.button !== 0 ||
-        event.target.closest('button,label,.node,.touch-node-actions,.mark-palette,.diagram-link-menu,.drawing-menu,.text-editor,.kept-text')) return;
+        event.target.closest('button,label,.node,.touch-node-actions,.mark-palette,.diagram-link-menu,.tree-link-popover,.drawing-menu,.text-editor,.kept-text')) return;
     pan = {id: event.pointerId, ...point(event)};
     viewport.setPointerCapture(event.pointerId);
     viewport.classList.add('panning');
@@ -375,7 +389,7 @@ export function attachTouchTreeInput(viewport, camera, {onTap, onDoubleTap, onMo
       const button = event.target.closest('button');
       press = {button, accepted: !button || acceptButtonPress(button), handled: false};
     }
-    if (!touches.size && event.target.closest('button,input,textarea,.previewtools,.touch-node-actions,.mark-palette,.diagram-link-menu,.drawing-menu,.text-editor,.kept-text')) {
+    if (!touches.size && event.target.closest('button,input,textarea,.previewtools,.touch-node-actions,.mark-palette,.diagram-link-menu,.tree-link-popover,.drawing-menu,.text-editor,.kept-text')) {
       lastTap = undefined;
       return;
     }
@@ -430,17 +444,18 @@ export function attachTouchTreeInput(viewport, camera, {onTap, onDoubleTap, onMo
     if (mode === 'tap' && !cancelled) {
       if (press) press.handled = true;
       const node = tapTarget.closest('.node');
+      // A press held this long is not half of a double tap (it no longer opens links, #411).
       const held = event.timeStamp - tapTime >= 500;
       if (tapTarget.closest(diagramControl)) {
         // A diagram link is independent of the containing Treepad node's double-tap-to-edit gesture.
         lastTap = undefined;
-        onTap(tapTarget, held);
+        onTap(tapTarget);
       } else if (!held && node && lastTap?.node === node && event.timeStamp - lastTap.time <= 330) {
         lastTap = undefined;
         onDoubleTap(node, tapTarget);
       } else {
         lastTap = node && !held ? {node, time: event.timeStamp} : undefined;
-        onTap(tapTarget, held);
+        onTap(tapTarget);
       }
     }
     if (mode !== 'tap' && !touches.size) {camera.finishManualMotion('touch');onGestureEnd();}

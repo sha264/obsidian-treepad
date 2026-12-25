@@ -37,6 +37,7 @@ const headingParts = heading => heading.split('#').map(part => part.trim()).filt
  * - `{kind: 'heading', heading}`: `#heading` of the same document.
  * - `{kind: 'file', absolute, path, heading}`: another document. `path` holds the decoded parts between `/`, so an
  *   encoded `%2F` or `%23` stays part of a name; `heading` (decoded) is what follows the first `#`, or null.
+ * @param {unknown} destination
  */
 export function markdownLink(destination) {
   if (typeof destination !== 'string' || !destination) return null;
@@ -55,6 +56,7 @@ export function markdownLink(destination) {
  * `{kind: 'heading', heading, block}` for one in the same note (`[[#heading]]`, `[[#^block]]`), else
  * `{kind: 'wiki', path, heading, block}`. `block` is the id of a block reference (`#^id`), which the Web version opens
  * as the document only; the Obsidian plugin gives Obsidian the target as written (`obsidianLinkTarget`).
+ * @param {string} target
  */
 export function wikiLink(target) {
   const text = target.trim();
@@ -155,6 +157,8 @@ const normalizeHeading = text => text.normalize('NFC').replace(/\s+/g, ' ').trim
 /**
  * What the Obsidian plugin gives `workspace.openLinkText` for an internal link element: a wikilink's target exactly as
  * written (headings, block references and all), or a Markdown link decoded. Null for external links and non-links.
+ * @param {HTMLElement | SVGElement} element
+ * @returns {string | null}
  */
 export function obsidianLinkTarget(element) {
   const link = linkOfElement(element);
@@ -162,7 +166,10 @@ export function obsidianLinkTarget(element) {
   return element.dataset.linkSyntax === 'wiki' ? element.dataset.linkTarget : obsidianLinkText(link);
 }
 
-/** The link of a link element of the tree (tree-dom.js), read again from what it was written as; null otherwise. */
+/**
+ * The link of a link element of the tree (tree-dom.js), read again from what it was written as; null otherwise.
+ * @param {HTMLElement | SVGElement} element
+ */
 export function linkOfElement(element) {
   const {linkSyntax, linkTarget} = element.dataset;
   if (typeof linkTarget !== 'string') return null;

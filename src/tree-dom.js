@@ -129,7 +129,7 @@ function appendObsidianText(document, parent, text, tags, tokens) {
  * Draws formulas, once it has loaded; null for TeX it cannot read. */
 /** @typedef {{ready: boolean, load: () => Promise<unknown>, render: (source: string, font: string) => Element | null}} DiagramRenderer
  * Draws Mermaid diagrams with text in a font family, once it has loaded; null for a source it cannot read. */
-/** @typedef {{obsidianSyntax?: boolean, definitions?: import('./engine.js').LinkDefinitions|null, lines?: boolean, math?: MathRenderer|null, diagrams?: DiagramRenderer|null, font?: string}} LabelOptions
+/** @typedef {{obsidianSyntax?: boolean, definitions?: import('./engine.js').LinkDefinitions|null, lines?: boolean, math?: MathRenderer|null, diagrams?: DiagramRenderer|null, font?: string, codeCopyButton?: (text: string) => HTMLButtonElement}} LabelOptions
  * `obsidianSyntax` renders tags too, for the Obsidian plugin. `definitions`, the document's link reference
  * definitions, make references (`[text][id]`) links. `lines` is for the text of blocks: its line breaks stay (shown with
  * `white-space: pre-line`), footnote references are shown as they are written, and comments are left out. `math` draws
@@ -310,8 +310,25 @@ export function renderTreeBlock(document, raw, missingImage, options = {}) {
       if (block.type === 'paragraph') append(create(parent, 'div', 'tp-paragraph'), block.children);
       else if (block.type === 'heading') append(create(parent, 'div', 'tp-heading'), block.children);
       else if (block.type === 'code') {
-        const diagram = options.diagrams && block.lang?.toLowerCase() === 'mermaid';
-        parent.appendChild(diagram ? diagramElement(document, block.value, options.diagrams, options.font ?? 'sans-serif') : codeElement(document, block.value));
+        const mermaid = block.lang?.toLowerCase() === 'mermaid';
+        const box = mermaid && options.diagrams ?
+          diagramElement(document, block.value, options.diagrams, options.font ?? 'sans-serif') : codeElement(document, block.value);
+        const start = block.position?.start?.offset;
+        if (!mermaid && options.codeCopyButton && Number.isInteger(start) && /^(?:`{3}|~{3})/.test(raw.slice(start,start+3))) {
+          box.classList.add('tp-code-copyable');
+          const space = document.createElement('span');
+          space.className = 'tp-code-copy-space';
+          space.append(options.codeCopyButton(block.value));
+          box.prepend(space);
+          if (block.lang) {
+            box.classList.add('tp-code-labeled');
+            const language = document.createElement('span');
+            language.className = 'tp-code-language';
+            language.textContent = block.lang;
+            space.after(language);
+          }
+        }
+        parent.appendChild(box);
       }
       else if (block.type === 'math') parent.appendChild(options.math ? mathElement(document, block, options.math) : document.createTextNode(mathSource(block)));
       else if (block.type === 'blockquote') appendBlocks(create(parent, 'blockquote', 'tp-quote'), block.children);

@@ -1205,12 +1205,13 @@ export function pasteSubtreeAt(doc, node, clipboardText, placement, headingText,
 
 /**
  * Pastes Markdown copied outside Treepad as the last children of a node, or at the top level without one. It must be
- * a list, a paragraph, or sections that start with their heading. Below a heading, sections stay sections;
+ * a list or sections that start with their heading. The host can opt in to external paragraphs. Below a heading, sections stay sections;
  * below an item they become items, as when a heading is pasted there. Anything that would not read the same in its new
  * place is refused.
  * @param {ParsedDocument} doc @param {MarkdownNode|null} node @param {string} clipboardText
+ * @param {{allowParagraphs?:boolean}} [options]
  */
-export function pasteMarkdownBranch(doc, node, clipboardText) {
+export function pasteMarkdownBranch(doc, node, clipboardText, {allowParagraphs=false} = {}) {
   assertTreeEditable(doc, node);
   if (node?.type === 'block') reject('blockHasNoChildren');
   const lines = clipboardText.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, '').split('\n');
@@ -1222,7 +1223,7 @@ export function pasteMarkdownBranch(doc, node, clipboardText) {
   // As below another text: `---` at the very start opens no frontmatter.
   const blocks = parser.parse('\n' + text).children;
   const sections = blocks[0]?.type === 'heading';
-  const paragraphs = blocks.length > 0 && blocks.every(block => block.type === 'paragraph');
+  const paragraphs = allowParagraphs && blocks.length > 0 && blocks.every(block => block.type === 'paragraph');
   if (!sections && !paragraphs && !blocks.every(block => block.type === 'list')) reject('clipboardNotBranch');
   const source = readAlone(doc, text);
   if (source.editBlock) reject('clipboardNotBranch');

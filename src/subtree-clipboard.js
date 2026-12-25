@@ -95,20 +95,22 @@ function appendLists(parent, nodes, renderLabel) {
  */
 
 /** @param {DurableSubtreeClipboard|null} durable */
-export async function copySubtree(node, renderLabel, text = formatSubtree(node), marked = false, internalOnly = false, durable = null, mirrorInternalNodeCopy = false) {
+export async function copySubtree(node, renderLabel, text = formatSubtree(node), marked = false, internalOnly = false, durable = null, requireRich = false, writeMarker = null, mirrorInternalNodeCopy = false) {
   if(internalOnly && durable && cutPending)throw new EditError('clipboardBusy');
   copyRevision++;
   operations++;
   if (internalOnly && durable) {
+    // Start the existing HTML/plain write in the Copy gesture, before waiting for IDB.
+    // The two copies are independent: a failed OS write must not cancel an internal copy.
     let copy;
     if(mirrorInternalNodeCopy)try { copy=newMark(true)?.copy; } catch {}
-    const nativeWrite = mirrorInternalNodeCopy ? writeSubtreeClipboard(node,renderLabel,text,copy).catch(()=>null) : null;
+    const nativeWrite = mirrorInternalNodeCopy ? writeSubtreeClipboard(node, renderLabel, text, copy).catch(()=>null) : null;
     await durable.copy({text,...scopeOf(node),...(copy&&{copy})});
     return {persisted:true,exported:Boolean(nativeWrite && await nativeWrite)};
   }
-  const mark = newMark(marked && !internalOnly);
+  const mark = writeMarker && marked && !internalOnly ? {copy:writeMarker} : newMark(marked && !internalOnly);
   const persisted = saveSubtreeText(text, mark || scopeOf(node) ? {...scopeOf(node), ...mark} : null);
-  const exported = !internalOnly && Boolean(await writeSubtreeClipboard(node, renderLabel, text, mark?.copy));
+  const exported = !internalOnly && Boolean(await writeSubtreeClipboard(node, renderLabel, text, mark?.copy, requireRich));
   return {persisted, exported};
 }
 
@@ -118,7 +120,7 @@ export async function copySubtree(node, renderLabel, text = formatSubtree(node),
  * cut is refused. If the removal fails after that, the subtree stays in the clipboard as a copy.
  * @param {DurableSubtreeClipboard|null} durable
  */
-export async function cutSubtreeToClipboard(node, renderLabel, text, original, commit, preserveHeading = false, marked = false, internalOnly = false, durable = null, protectedIosNodeCut = false) {
+export async function cutSubtreeToClipboard(node, renderLabel, text, original, commit, preserveHeading = false, marked = false, internalOnly = false, durable = null, writeMarker = null, protectedIosNodeCut = false) {
   if (cutPending) return null;
   cutPending = true;
   const revision = copyRevision;
@@ -147,7 +149,7 @@ export async function cutSubtreeToClipboard(node, renderLabel, text, original, c
     // The marker is required for external-aware cut. If its API is unavailable, fail before
     // staging anything, but still release the cut lock so subsequent actions can run.
     let mark;
-    try { mark = newMark(marked && !internalOnly); }
+    try { mark = writeMarker && marked && !internalOnly ? {copy:writeMarker} : newMark(marked && !internalOnly); }
     catch { throw new EditError('cutMarkerFailed'); }
     operations++;
     entry = heading ? {text, heading: original, ...mark} : {text, ...scope, ...mark};
@@ -337,10 +339,13 @@ const withoutReturns = text => text.replace(/\r\n?/g, '\n');
  * besides its text, only if the clipboard holds the mark of that copy with its text; the same text copied elsewhere has no
  * mark. Anything else was copied outside (`external`). When that cannot be told, nothing is pasted.
  * `read` is called before anything is awaited: iOS allows it only during the tap.
+ * Web also refuses an unmarked match to a known whole document, block, or original heading:
+ * without the mark it cannot choose between external branch insertion and internal scope.
  * @param {() => Promise<{text: string, html: string}>} read
+ * @param {{preferSystem?:boolean}} [options]
  * @returns {Promise<{text: string, heading?: string, wholeDocument?: boolean, block?: boolean, external?: boolean}>}
  */
-export async function readSubtreePaste(read) {
+export async function readSubtreePaste(read, {preferSystem=false}={}) {
   if (exporting || cutPending) throw new EditError('clipboardBusy');
   const before = operations;
   let system;
@@ -351,9 +356,13 @@ export async function readSubtreePaste(read) {
   const text = withoutReturns(system.text);
   let own = null;
   try { own = getSubtreePaste(); } catch {}
-  if (own?.copy && copyMark.exec(system.html)?.[1] === own.copy && withoutReturns(own.text) === text) return own;
+  const systemMark=copyMark.exec(system.html)?.[1];
+  if (own?.copy && systemMark === own.copy && withoutReturns(own.text) === text) return own;
+  // A recognized Treepad-format marker which isn't the most recent local copy may be a
+  // superseded copy (including another tab's write). Do not silently insert it as external.
+  if (preferSystem && systemMark) throw new EditError('clipboardUncertain');
   // Written as text alone, a whole document or a block has no mark to tell that it is one.
-  if (lastExport === 'text' && (own?.wholeDocument || own?.block) && withoutReturns(own.text) === text) {
+  if ((preferSystem || lastExport === 'text') && (own?.wholeDocument || own?.block || preferSystem && own?.heading) && withoutReturns(own.text) === text) {
     throw new EditError('clipboardUncertain');
   }
   return {text, external: true};

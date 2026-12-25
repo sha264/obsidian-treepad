@@ -1,23 +1,36 @@
+// @ts-check
 import {parseDocument} from '../../src/engine.js';
 
-// Only a synchronous host rewrite of the already-applied sibling edit may use this path.
+/** @typedef {import('../../src/engine.js').ParsedDocument} ParsedDocument @typedef {import('../../src/engine.js').MarkdownNode} MarkdownNode */
+
+/** @param {MarkdownNode} node */
+const bodyOf = node => node.type === 'block' ? undefined : node.body;
+
+/**
+ * Only a synchronous host rewrite of the already-applied sibling edit may use this path.
+ * @param {ParsedDocument} planned @param {string} text @param {number} focusOffset
+ * @returns {ParsedDocument | null}
+ */
 export function reconcileOrderedSiblingSwap(planned, text, focusOffset) {
   const moved = planned.nodes.find(node => node.start === focusOffset || node.titleStart === focusOffset);
   if (moved?.type !== 'item') return null;
+  /** @type {ParsedDocument} */
   let actual;
   try { actual = parseDocument(text, {blocks: planned.hasBlocks}); }
   catch { return null; }
+  /** @param {MarkdownNode[]} nodes */
   const index = nodes => new Map(nodes.map((node, i) => [node, i]));
   const beforeIndex = index(planned.nodes), afterIndex = index(actual.nodes);
   if (planned.nodes.length !== actual.nodes.length) return null;
+  /** @type {[number, number, number, number][]} */
   const markers = [];
   for (const [i, a] of planned.nodes.entries()) {
     const b = actual.nodes[i];
     if (a.type !== b.type || a.raw !== b.raw || a.depth !== b.depth ||
-        beforeIndex.get(a.parent) !== afterIndex.get(b.parent) ||
-        a.body?.kind !== b.body?.kind || a.body?.raw !== b.body?.raw ||
-        (a.type === 'block' && a.kind !== b.kind)) return null;
-    if (a.type !== 'item') continue;
+        (a.parent ? beforeIndex.get(a.parent) : undefined) !== (b.parent ? afterIndex.get(b.parent) : undefined) ||
+        bodyOf(a)?.kind !== bodyOf(b)?.kind || bodyOf(a)?.raw !== bodyOf(b)?.raw ||
+        (a.type === 'block' && b.type === 'block' && a.kind !== b.kind)) return null;
+    if (a.type !== 'item' || b.type !== 'item') continue;
     if (a.marker === b.marker) continue;
     // Only the moved item's own sibling group can be renumbered by this swap.
     if (a.parent !== moved.parent || a.blockPrefix !== moved.blockPrefix || a.indent !== moved.indent) return null;

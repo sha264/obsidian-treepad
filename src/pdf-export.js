@@ -130,9 +130,11 @@ export async function createTreePdf({wires, boxes}, {width, height, x: left = 0,
     page.drawSvgPath(wire.path, {x: originX, y: originY, scale, borderColor: pdfColor(wire.color), borderWidth: wire.width});
   }
   for (const box of boxes) {
-    page.drawSvgPath(roundedBox(box.w, box.h, box.radius), {x: x(box.x), y: y(box.y), scale, color: pdfColor(box.color)});
+    if (box.drawCard !== false)
+      page.drawSvgPath(roundedBox(box.w, box.h, box.radius), {x: x(box.x), y: y(box.y), scale, color: pdfColor(box.color)});
+    const behind = box.drawCard === false ? '#fff' : box.color;
     for (const shape of box.shapes) {
-      page.drawRectangle({x: x(shape.x), y: y(shape.y + shape.h), width: shape.w * scale, height: shape.h * scale, color: pdfColor(shape.color, box.color)});
+      page.drawRectangle({x: x(shape.x), y: y(shape.y + shape.h), width: shape.w * scale, height: shape.h * scale, color: pdfColor(shape.color, behind)});
     }
     for (const task of box.tasks) {
       const {square, fill, border, check} = taskShapes(task);
@@ -148,8 +150,8 @@ export async function createTreePdf({wires, boxes}, {width, height, x: left = 0,
       page.pushOperators(pushGraphicsState(),
         ...window ? [rectangle(x(window.x), y(window.y + window.h), window.w * scale, window.h * scale), clip(), endPath()] : [],
         concatTransformationMatrix(a * scale, -b * scale, -c * scale, e * scale, x(left), y(top)));
-      page.drawSvgPath(d, {x: 0, y: 0, ...fill && {color: pdfColor(fill, box.color), ...fillOpacity < 1 && {opacity: fillOpacity}},
-        ...stroke && {borderColor: pdfColor(stroke, box.color), ...strokeOpacity < 1 && {borderOpacity: strokeOpacity}, borderWidth: line, borderDashArray: dash,
+      page.drawSvgPath(d, {x: 0, y: 0, ...fill && {color: pdfColor(fill, behind), ...fillOpacity < 1 && {opacity: fillOpacity}},
+        ...stroke && {borderColor: pdfColor(stroke, behind), ...strokeOpacity < 1 && {borderOpacity: strokeOpacity}, borderWidth: line, borderDashArray: dash,
           borderLineCap: round ? LineCapStyle.Round : LineCapStyle.Butt}});
       page.pushOperators(popGraphicsState());
     }
@@ -159,7 +161,7 @@ export async function createTreePdf({wires, boxes}, {width, height, x: left = 0,
     }
   }
 
-  const lines = boxes.flatMap(box => box.lines.map(line => ({...line, behind: box.color})));
+  const lines = boxes.flatMap(box => box.lines.map(line => ({...line, behind: box.drawCard === false ? '#fff' : box.color})));
   let missingGlyphs = false;
   if (lines.length) {
     const coverage = new Map();

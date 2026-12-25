@@ -1,3 +1,4 @@
+// @ts-check
 import {EditError} from '../../src/engine.js';
 
 /**
@@ -5,15 +6,24 @@ import {EditError} from '../../src/engine.js';
  * No system clipboard, Vault files, sync connectors or network are used.
  * @typedef {{text:string,heading?:string,block?:boolean,wholeDocument?:boolean}} BranchEntry
  * @typedef {{id:number,entry:BranchEntry,original:string}} PendingCut
- * @typedef {{serial:number,confirmed:BranchEntry|null,pending:PendingCut|null}} ClipboardState
+ * @typedef {{serial:number,confirmed:(BranchEntry&{cutId?:number})|null,pending:PendingCut|null}} ClipboardState
+ * @typedef {Pick<LockManager,'request'>} ClipboardLocks
  */
+/** @returns {ClipboardState} */
 const empty = () => ({serial:0,confirmed:null,pending:null});
 const unavailable = () => new EditError('internalClipboardStorageFailed');
 const uncertain = () => new EditError('internalClipboardRecoveryPending');
 
-export function createInternalClipboardStore(openStore = () => globalThis.indexedDB, database = 'treepad-obsidian-private-clipboard', getLocks = () => globalThis.navigator?.locks) {
+/**
+ * @param {() => IDBFactory} openStore
+ * @param {string} database
+ * @param {() => ClipboardLocks | undefined} getLocks
+ */
+export function createInternalClipboardStore(openStore = () => window.indexedDB, database = 'treepad-obsidian-private-clipboard', getLocks = () => window.navigator?.locks) {
+  /** @returns {Promise<IDBDatabase>} */
   async function open() {
     return new Promise((resolve, reject) => {
+      /** @type {IDBOpenDBRequest} */
       let request;
       try { request = openStore().open(database, 1); }
       catch { reject(unavailable()); return; }
@@ -38,16 +48,21 @@ export function createInternalClipboardStore(openStore = () => globalThis.indexe
     const db = await open();
     try {
       return await new Promise((resolve,reject) => {
-        let tx,result,problem;
+        /** @type {IDBTransaction} */
+        let tx;
+        /** @type {T} */
+        let result;
+        /** @type {unknown} */
+        let problem;
         try {
           tx = write ? db.transaction('clipboard','readwrite',{durability:'strict'}) : db.transaction('clipboard','readonly');
           if (write && tx.durability !== 'strict') { tx.abort(); throw unavailable(); }
           tx.oncomplete = () => resolve(result);
-          tx.onabort = tx.onerror = () => reject(problem ?? unavailable());
+          tx.onabort = tx.onerror = () => reject(problem instanceof Error ? problem : unavailable());
           const store = tx.objectStore('clipboard'), request = store.get('slot');
           request.onsuccess = () => {
             try {
-              const state = request.result ?? empty();
+              const state = /** @type {ClipboardState | undefined} */ (request.result) ?? empty();
               result = callback(state);
               if(write) store.put(state,'slot');
             } catch(error) { problem=error;tx.abort(); }

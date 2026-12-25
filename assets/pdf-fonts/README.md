@@ -30,4 +30,4 @@ gzip -9n NotoSansSC-Regular.ttf NotoSansTC-Regular.ttf
 ```
 
 Web serves both assets from the app origin, outside the PWA's install precache.
-The plugin's release bundles must attach both compressed files alongside the existing fonts.
+The plugin downloads every compressed font from the public repository's `pdf-fonts-…` release, named after the fonts' digests (`pdfFontRelease` in `scripts/plugin-build-options.mjs`); the release workflow publishes it.

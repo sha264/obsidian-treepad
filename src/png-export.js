@@ -1,4 +1,5 @@
 import {taskShapes} from './tree-export-layout.js';
+import {drawingPng} from './drawing-image.js';
 
 const PIXELS_PER_LAYOUT_PIXEL = 2;
 const MAX_IMAGE_EDGE = 4096;
@@ -74,7 +75,8 @@ function drawPath(context, {d, matrix, fill, fillOpacity, stroke, strokeOpacity,
  * @param {{width: number, height: number, x?: number, y?: number}} bounds
  * @returns {Promise<{content: Blob}>}
  */
-export async function createTreePng({wires, boxes}, {width, height, x = 0, y = 0}) {
+export async function createTreePng({wires, boxes, standaloneDrawing}, {width, height, x = 0, y = 0}) {
+  if (standaloneDrawing) return {content: await drawingPng(standaloneDrawing, document, {background: '#fff'})};
   const scale = Math.min(PIXELS_PER_LAYOUT_PIXEL, MAX_IMAGE_EDGE / Math.max(width, height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.min(MAX_IMAGE_EDGE, Math.ceil(width * scale));
@@ -92,10 +94,12 @@ export async function createTreePng({wires, boxes}, {width, height, x = 0, y = 0
     context.stroke(new Path2D(wire.path));
   }
   for (const box of boxes) {
-    context.fillStyle = box.color;
-    context.beginPath();
-    context.roundRect(box.x, box.y, box.w, box.h, box.radius);
-    context.fill();
+    if (box.drawCard !== false) {
+      context.fillStyle = box.color;
+      context.beginPath();
+      context.roundRect(box.x, box.y, box.w, box.h, box.radius);
+      context.fill();
+    }
     for (const shape of box.shapes) {
       context.fillStyle = shape.color;
       context.fillRect(shape.x, shape.y, shape.w, shape.h);

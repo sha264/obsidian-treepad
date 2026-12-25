@@ -28,9 +28,11 @@ export function downloadFile(content, filename, mime) {
 // A download there leaves the page for a preview or the downloads list without saying where the file went.
 const touchDevice = typeof matchMedia === 'function' ? matchMedia('(hover: none) and (pointer: coarse)') : null;
 
+export const isTouchExportDevice = () => touchDevice?.matches === true;
+
 /** Returns the file to share on this device, trying the given types in order, or null to download instead. */
 export function shareableFile(content, filename, types) {
-  if (!touchDevice?.matches || typeof navigator.canShare !== 'function') return null;
+  if (!isTouchExportDevice() || typeof navigator.canShare !== 'function') return null;
   for (const type of types) {
     const file = new File([content], filename, {type});
     if (navigator.canShare({files: [file]})) return file;

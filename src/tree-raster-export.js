@@ -12,7 +12,14 @@ const png64=bytes=>{
  return btoa(encoded);
 };
 
-// Resolve only placeholders present in the already measured, pinned export scope.
+/**
+ * Resolve only placeholders present in the already measured, pinned export scope.
+ * @template {{layout: {boxes: any[]}} | null} S
+ * @param {S} snapshot
+ * @param {{read: ((target: any) => Promise<any>) | null, normalize: (blob: any, displayed: boolean) => Promise<any>,
+ *   current: () => boolean, now?: () => number, pause?: (ms: number) => Promise<unknown>}} options
+ * @returns {Promise<S>}
+ */
 export async function attachTreeExportRasters(snapshot, {read, normalize, current, now=()=>performance.now(), pause=delay}){
  if(!snapshot||!read)return snapshot;
  const pictures=snapshot.layout.boxes.flatMap(box=>box.photoSlots??[]);

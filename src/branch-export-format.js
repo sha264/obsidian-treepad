@@ -14,6 +14,8 @@ export function attachBranchExportFormats(container, label, initial, onChange) {
   container.classList.add('treepad-branch-formats');
   container.setAttribute('role', 'radiogroup');
   container.setAttribute('aria-label', label);
+  // The sliding pill follows the checked format (tree.css).
+  container.setAttribute('data-format', initial);
   const inputs = formats.map(format => {
     const item = doc.createElement('label');
     const input = doc.createElement('input');
@@ -25,8 +27,15 @@ export function attachBranchExportFormats(container, label, initial, onChange) {
     text.textContent = format.toUpperCase();
     item.append(input, text);
     container.append(item);
-    input.addEventListener('change', () => { if (input.checked) onChange(format); });
+    input.addEventListener('change', () => {
+      if (!input.checked) return;
+      container.setAttribute('data-format', format);
+      onChange(format);
+    });
     return input;
   });
-  return () => { for (const input of inputs) input.checked = input.value === initial; };
+  return () => {
+    for (const input of inputs) input.checked = input.value === initial;
+    container.setAttribute('data-format', initial);
+  };
 }

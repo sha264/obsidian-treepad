@@ -29,6 +29,16 @@ export function pdfFontDigests(root) {
     [name.slice(0, -'.ttf.gz'.length), createHash('sha256').update(readFileSync(join(source, name))).digest('hex')]));
 }
 
+/**
+ * The tag of the public repository's GitHub release that holds the PDF fonts. It is named after their digests, so the
+ * plugin's own releases carry only the three files the community directory installs, and changed fonts get a release of
+ * their own while older plugin versions keep downloading theirs.
+ */
+export function pdfFontRelease(root) {
+  const digests = JSON.stringify(pdfFontDigests(root));
+  return `pdf-fonts-${createHash('sha256').update(digests).digest('hex').slice(0, 12)}`;
+}
+
 // Obsidian supports iOS releases that cannot parse regular expression lookbehind.
 function legacyRegExpPlugin() {
   return {
@@ -51,7 +61,7 @@ export function pluginBuildOptions(root, outdir) {
   const source = join(root, 'obsidian');
   return {
     plugins: [legacyRegExpPlugin()],
-    define: {TREEPAD_PDF_FONTS: JSON.stringify(pdfFontDigests(root))},
+    define: {TREEPAD_PDF_FONTS: JSON.stringify(pdfFontDigests(root)), TREEPAD_PDF_FONT_RELEASE: JSON.stringify(pdfFontRelease(root))},
     entryPoints: {main: join(source, 'src/main.ts'), styles: join(source, 'styles.css')},
     bundle: true,
     alias: mathFontAlias,

@@ -92,14 +92,22 @@ Treepad collects no data and has no telemetry. Its only network use is downloadi
 fonts when you export a PDF. Four fonts are available, Noto Sans JP, Noto Sans SC, Noto Sans TC, and Noto Emoji.
 The PDF exporter checks font coverage as needed for the document’s characters and Obsidian’s language; it does
 not download all four fonts at once. It downloads each needed font from
-[this repository’s release](https://github.com/sha264/obsidian-treepad/releases) for the installed version,
-verifies it against the checksum built into the plugin, and caches it in the plugin folder. Valid cached fonts
-are reused offline. The fonts are separate from the plugin’s main file, and other features work offline.
+[this repository’s PDF fonts release](https://github.com/sha264/obsidian-treepad/releases) (a `pdf-fonts-…`
+prerelease, separate from the plugin versions), verifies it against the checksum built into the plugin, and caches
+it in the plugin folder. Valid cached fonts are reused offline. The fonts are separate from the plugin’s main file,
+and other features work offline.
 
 It reads and writes only the notes in your vault and its own plugin folder (where it keeps the fonts and the
 "Align by depth" and "Multicolor importance marks" settings). It changes a note only when you edit the tree, and creates a file only when you
-confirm an export. Links in the tree open only when you select them. Copied subtrees are also kept in the app's local
-storage so you can paste them into another note.
+confirm an export. Links in the tree open only when you select them. On desktop it shows images of the vault in the
+tree by reading the image files directly with Node.js, refusing files outside the vault and links that lead out of it.
+
+- **Clipboard**: Copy, Cut and Paste of nodes, and copying a code block or a node image, use the system clipboard
+  only when you choose them. Copied subtrees are also kept in the app's local storage so you can paste them into
+  another note. On iOS, nodes are copied and cut through a private clipboard in the app's IndexedDB instead of the
+  system clipboard, so an unfinished cut can be recovered.
+- **Base64**: image exports and the branch export preview encode the images in the export as Base64 (data URLs) on
+  your device; nothing is sent anywhere.
 
 ## Compatibility
 

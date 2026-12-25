@@ -97,8 +97,9 @@ const exportLabel = (format: ExportFormat) => format === 'pdf' ? 'savePdf' : 'sa
 
 // SHA-256 of each PDF font, set at build time, so downloaded fonts are checked before use.
 declare const TREEPAD_PDF_FONTS: Readonly<Record<string, string>>;
-// The community plugin store installs only main.js, manifest.json and styles.css, so the PDF fonts are
-// attached to the same GitHub release and downloaded on the first PDF export.
+// The community plugin store installs only main.js, manifest.json and styles.css, so the PDF fonts are downloaded on the
+// first PDF export from a GitHub release of their own, whose tag is set at build time (scripts/plugin-build-options.mjs).
+declare const TREEPAD_PDF_FONT_RELEASE: string;
 const fontRelease = 'https://github.com/sha264/obsidian-treepad/releases/download';
 
 async function sha256(data: ArrayBuffer) {
@@ -269,6 +270,8 @@ class TreepadView extends ItemView {
       t, getLanguage: () => language, toast: (message: string) => this.showToast(message),
       compactTouchLayout: {get matches() { return phoneLayout(); }}, allowTouch: Platform.isMobile,
       internalSubtreeClipboard: this.plugin.internalClipboardActive,
+      allowExternalParagraphPaste: true,
+      mirrorInternalNodeCopy: this.plugin.internalClipboardActive,
       protectedIosNodeCut: this.plugin.internalClipboardActive,
       clipboardRecoveryAccess: this.plugin.clipboardRecoveryAccess,
       readProtectedIosNodeClipboard: this.plugin.internalClipboardActive && typeof navigator.clipboard?.read === 'function' ? readProtectedIosClipboardItem : null,
@@ -790,13 +793,10 @@ class TreepadView extends ItemView {
     const source = this.requestedFile;
     const requestRevision = this.revision;
     const disk = this.app.vault.adapter;
-    if (!Platform.isDesktopApp || !(disk instanceof FileSystemAdapter) || !source) return null;
+    if (!(disk instanceof FileSystemAdapter) || !source) return null;
     try {
-      // Obsidian's desktop plugin loader exposes CommonJS require in this renderer.
-      // Dynamic node: imports are not available under its renderer URL scheme.
-      const {promises: fs, constants} = require('node:fs') as typeof import('node:fs');
-      const path = require('node:path') as typeof import('node:path');
-      const read = createContainedRasterReader(fs,path,constants,disk.getBasePath(),(file: TFile)=>disk.getFullPath(file.path));
+      const read = desktopRasterReader(disk);
+      if (!read) return null;
       let retryAfter:number|null=0;
       const blob = await readVaultImage(this.app,source,target,(file: unknown)=>file instanceof TFile,read,bytes=>{
         if(this.requestedFile!==source || this.revision!==requestRevision)return false;
@@ -827,7 +827,7 @@ class TreepadView extends ItemView {
       const preview=await new Promise<string>((resolve,reject)=>{
         const reader=new FileReader();
         reader.onload=()=>resolve(String(reader.result));
-        reader.onerror=()=>reject(reader.error);
+        reader.onerror=()=>reject(reader.error ?? new Error('The branch preview could not be read'));
         reader.readAsDataURL(png);
       });
       if(!valid())return;
@@ -886,6 +886,20 @@ class TreepadView extends ItemView {
       this.exporting = false;
     }
   }
+}
+
+/**
+ * Reads vault images with the containment checks of contained-raster-reader.js, which need Node.js and so only run in
+ * the desktop app. Obsidian's desktop plugin loader exposes CommonJS require in this renderer; a dynamic node: import is
+ * not available under its renderer URL scheme.
+ */
+function desktopRasterReader(disk: FileSystemAdapter) {
+  if (Platform.isDesktopApp) {
+    const {promises: fs, constants} = require('node:fs') as typeof import('node:fs');
+    const path = require('node:path') as typeof import('node:path');
+    return createContainedRasterReader(fs, path, constants, disk.getBasePath(), (file: TFile) => disk.getFullPath(file.path));
+  }
+  return null;
 }
 
 export default class TreepadPlugin extends Plugin {
@@ -1100,7 +1114,7 @@ export default class TreepadPlugin extends Plugin {
   }
 
   /**
-   * Returns a PDF font from the plugin folder, downloading it from the plugin's GitHub release first when it
+   * Returns a PDF font from the plugin folder, downloading it from the fonts' GitHub release first when it
    * is missing or damaged. The download is checked against the digest recorded at build time.
    */
   async readFont(name: string): Promise<ArrayBuffer> {
@@ -1114,7 +1128,7 @@ export default class TreepadPlugin extends Plugin {
     }
     let data: ArrayBuffer;
     try {
-      const base = this.fontBaseUrl || `${fontRelease}/${this.manifest.version}/`;
+      const base = this.fontBaseUrl || `${fontRelease}/${TREEPAD_PDF_FONT_RELEASE}/`;
       data = (await requestUrl({url: `${base}${name}.ttf.gz`})).arrayBuffer;
     } catch (error) {
       throw new Error(t('pdfFontDownloadFailed'), {cause: error});

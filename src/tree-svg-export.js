@@ -9,13 +9,15 @@ const path=(d,extra)=>`<path${attrs({d,...extra})}/>`;
 
 // The same measured geometry as tree PNG/PDF, serialized as inert SVG geometry and selectable text.
 // No HTML, external references or font downloads; only normalized, in-memory raster photos may be embedded.
-export function createTreeSvg({wires,boxes},{x=0,y=0,width,height}){
+/** @param {{wires: any[], boxes: any[], standaloneDrawing?: string}} layout */
+export function createTreeSvg({wires,boxes,standaloneDrawing},{x=0,y=0,width,height}){
+  if(standaloneDrawing)return {content:new Blob([standaloneDrawing],{type:'image/svg+xml'})};
   if(!(Number.isFinite(width)&&Number.isFinite(height)&&width>0&&height>0))throw Error('Tree has no size');
   let mask=0;
   const defs=[],parts=[];
   for(const wire of wires)parts.push(path(wire.path,{fill:'none',stroke:paint(wire.color),'stroke-width':n(wire.width)}));
   for(const box of boxes){
-    parts.push(ellipse(box.x,box.y,box.w,box.h,box.color,box.radius));
+    if(box.drawCard!==false)parts.push(ellipse(box.x,box.y,box.w,box.h,box.color,box.radius));
     for(const shape of box.shapes)parts.push(ellipse(shape.x,shape.y,shape.w,shape.h,shape.color));
     for(const task of box.tasks){
       const {square,fill,border,check}=taskShapes(task);

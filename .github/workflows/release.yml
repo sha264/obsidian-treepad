@@ -1,9 +1,10 @@
 name: Release
 
 # Push a tag that equals the version in manifest.json (for example 0.3.0, without "v").
+# The workflow itself creates the pdf-fonts-* tags of the fonts' release, which are not plugin versions.
 on:
   push:
-    tags: ['*']
+    tags: ['*', '!pdf-fonts-*']
 
 permissions:
   contents: write
@@ -41,11 +42,25 @@ jobs:
             styles.css
             manifest.json
             assets/pdf-fonts/*.ttf.gz
-      # The PDF fonts are attached too: the plugin downloads them from this release on the first PDF export.
+      # The plugin downloads the PDF fonts on the first PDF export from a release of their own, named after their digests
+      # (scripts/plugin-build-options.mjs), so the version's release holds only the three files the directory installs.
+      # The fonts' release is a prerelease that never becomes the latest; versions with the same fonts reuse it.
+      - name: Publish the PDF fonts' release unless it exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(node --input-type=module -e 'import {pdfFontRelease} from "./scripts/plugin-build-options.mjs"; console.log(pdfFontRelease(process.cwd()))')"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            # The plugin checks each download against its digest; this catches a mismatch before users do.
+            gh release download "$tag" --pattern '*.ttf.gz' --dir "$RUNNER_TEMP/fonts"
+            for font in assets/pdf-fonts/*.ttf.gz; do cmp "$font" "$RUNNER_TEMP/fonts/$(basename "$font")"; done
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title "PDF fonts ($tag)" \
+              --notes "Fonts that Treepad downloads on the first PDF export and checks against the digests in its build. Not a plugin version." \
+              assets/pdf-fonts/*.ttf.gz
+          fi
       # A draft lets the release notes be written before the community plugin directory sees it.
       - name: Create a draft release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" \
-            main.js manifest.json styles.css assets/pdf-fonts/*.ttf.gz
+        run: gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" main.js manifest.json styles.css

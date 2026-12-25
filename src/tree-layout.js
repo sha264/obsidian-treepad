@@ -163,11 +163,26 @@ export function subtreeBounds(root) {
   return {x: left, y: top, width: right - left, height: bottom - top};
 }
 
+// The tightest bend of a wire, in layout pixels: twice the 1.5px line, so the inner side of the stroke never folds over
+// itself (a hook at the node, plain at a high zoom). The usual curve's bend at each end has radius 1.5·bend²/rise.
+const minWireBendRadius = 3;
+
 export function treeWirePath(parent, child) {
   const start = parent.x + parent.w;
   const end = child.x;
   const fromY = parent.y + parent.h / 2;
   const toY = child.y + child.h / 2;
-  const bend = (end - start) * wireBend;
+  const width = end - start, rise = Math.abs(toY - fromY);
+  let bend = width * wireBend;
+  if (width > 0 && 1.5 * bend * bend < minWireBendRadius * rise) {
+    // Far apart vertically: longer handles round the ends, up to the full width (still without a loop).
+    bend = Math.sqrt(minWireBendRadius * rise / 1.5);
+    if (bend > width) {
+      // That curve is vertical in the middle, so it is cut there and a straight line joins the halves.
+      const middle = start + width / 2, quarter = Math.sign(toY - fromY) * 1.5 * width * width / minWireBendRadius / 4;
+      return `M ${start} ${fromY} C ${middle} ${fromY}, ${middle} ${fromY + quarter}, ${middle} ${fromY + 2 * quarter} ` +
+        `L ${middle} ${toY - 2 * quarter} C ${middle} ${toY - quarter}, ${middle} ${toY}, ${end} ${toY}`;
+    }
+  }
   return `M ${start} ${fromY} C ${start + bend} ${fromY}, ${end - bend} ${toY}, ${end} ${toY}`;
 }
