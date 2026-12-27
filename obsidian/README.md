@@ -1,6 +1,6 @@
 # Treepad plugin downloads
 
-**426 downloads** as of 2026-12-27 05:50:44 JST.
+**428 downloads** as of 2026-12-27 09:42:24 JST.
 
 ![Cumulative downloads from the available readings, up to 30 days (JST)](downloads.svg)
 
@@ -16,6 +16,7 @@ GitHub Actions is scheduled every two hours at minute 17 of even-numbered JST ho
 
 | Observed at (JST) | Downloads |
 | --- | ---: |
+| 2026-12-27 09:42:24 | 428 |
 | 2026-12-27 05:50:44 | 426 |
 | 2026-12-27 01:50:43 | 426 |
 | 2026-12-26 18:52:08 | 422 |
@@ -39,4 +40,3 @@ GitHub Actions is scheduled every two hours at minute 17 of even-numbered JST ho
 | 2026-12-22 01:52:42 | 331 |
 | 2026-12-21 16:14:54 | 324 |
 | 2026-12-21 15:20:01 | 324 |
-| 2026-12-21 09:22:51 | 317 |
