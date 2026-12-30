@@ -1,7 +1,6 @@
 // Private renderer descriptors: never serialize a Markdown image target.
 export const treeImageTargets=new WeakMap();
 export const displayedTreeImages=new WeakMap();
-const maxCount=24, maxBytes=1_250_000;
 class TreeRasterExportError extends Error {
  constructor(message){super(message);this.name='TreeRasterExportError';}
 }
@@ -17,15 +16,15 @@ const png64=bytes=>{
  * @template {{layout: {boxes: any[]}} | null} S
  * @param {S} snapshot
  * @param {{read: ((target: any) => Promise<any>) | null, normalize: (blob: any, displayed: boolean) => Promise<any>,
- *   current: () => boolean, now?: () => number, pause?: (ms: number) => Promise<unknown>}} options
+ *   current: () => boolean, maxCount?: number, maxBytes?: number, timeout?: number, now?: () => number, pause?: (ms: number) => Promise<unknown>}} options
  * @returns {Promise<S>}
  */
-export async function attachTreeExportRasters(snapshot, {read, normalize, current, now=()=>performance.now(), pause=delay}){
+export async function attachTreeExportRasters(snapshot, {read, normalize, current, maxCount=24, maxBytes=1_250_000, timeout=8000, now=()=>performance.now(), pause=delay}){
  if(!snapshot||!read)return snapshot;
  const pictures=snapshot.layout.boxes.flatMap(box=>box.photoSlots??[]);
  if(!pictures.length)return snapshot;
  if(pictures.length>maxCount)throw new TreeRasterExportError('Too many images to export');
- const deadline=now()+8000,cache=new Map();let transferred=0;
+ const deadline=now()+timeout,cache=new Map();let transferred=0;
  for(const photo of pictures){
   if(!current()||now()>=deadline)throw new TreeRasterExportError('Image export expired');
   const key=photo.displayed??photo.target;

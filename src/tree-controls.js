@@ -29,13 +29,18 @@ export function makeTaskCheckbox(className, change) {
   return checkbox;
 }
 
-/** @param {HTMLTextAreaElement} input @param {HTMLElement} field @param {HTMLElement} measure */
+/**
+ * Sizes a node's field to its text: two layouts, the width of the text and then the height it takes at that width. The
+ * line height is read with the first, before anything is written (each read after a write lays the page out again).
+ * @param {HTMLTextAreaElement} input @param {HTMLElement} field @param {HTMLElement} measure
+ */
 export function fitNodeInput(input, field, measure) {
   if (measure.textContent !== input.value) measure.textContent = input.value;
-  field.style.width = Math.min(230, input.value ? measure.offsetWidth + 2 : 24) + 'px';
+  const width = input.value ? measure.offsetWidth + 2 : 24, line = parseFloat(getComputedStyle(input).lineHeight);
+  field.style.width = Math.min(230, width) + 'px';
   input.style.height = 'auto';
   // A temporary scrollbar would narrow the input and add lines to the measured height.
   input.style.overflow = 'hidden';
-  input.style.height = Math.min(160, Math.max(parseFloat(getComputedStyle(input).lineHeight), input.scrollHeight)) + 'px';
+  input.style.height = Math.min(160, Math.max(line, input.scrollHeight)) + 'px';
   input.style.removeProperty('overflow');
 }

@@ -3,7 +3,7 @@ import {isolateHistory, redo, undo} from '@codemirror/commands';
 import {Prec, RangeSet, StateEffect, StateField, type ChangeDesc, type EditorState, type Transaction} from '@codemirror/state';
 import {Decoration, EditorView, GutterMarker, gutterLineClass, keymap} from '@codemirror/view';
 import {
-  addIcon, App, editorInfoField, FileSystemAdapter, ItemView, MarkdownView, Menu, Modal, normalizePath, Notice, Platform, Plugin, PluginSettingTab, requestUrl, Scope, Setting, TFile, View,
+  addIcon, App, editorInfoField, FileSystemAdapter, getIcon, getLinkpath, ItemView, MarkdownView, Menu, Modal, normalizePath, Notice, Platform, Plugin, PluginSettingTab, requestUrl, sanitizeHTMLToDom, Scope, Setting, TFile, View,
   type Editor, type SettingDefinitionItem, type ViewState, type ViewStateResult, type WorkspaceLeaf
 } from 'obsidian';
 import {attachBranchExportFormats} from '../../src/branch-export-format.js';
@@ -20,15 +20,17 @@ import {createTreePng} from '../../src/png-export.js';
 import {fromKeyboard} from '../../src/drawing-svg.js';
 import {createInternalClipboardStore} from './internal-clipboard-store.js';
 import {createClipboardRecoveryAccess} from './clipboard-recovery-access.js';
-import {normalizeTreeExportPhoto} from '../../src/local-image-preview.js';
-import {createImageByteRate,photoRetryAfter} from '../../src/local-image-budget.js';
-import {readVaultImage,safeImagePath} from './local-images.js';
+import {makeTreeThumbnail,normalizeTreeExportPhoto} from '../../src/local-image-preview.js';
+import {createImageByteRate,createTurns,photoRetryAfter} from '../../src/local-image-budget.js';
+import {decodeVaultImage,findVaultImage,isVaultImage,readVaultImage} from './vault-images.js';
 import {createContainedRasterReader} from './contained-raster-reader.js';
 import {language, t} from './messages';
 
 const VIEW_TYPE = 'treepad-view';
 // How long a restored view waits for styles.css before saying so (it keeps waiting; #194).
 const STYLE_WAIT_NOTICE_MS = 5000;
+// Files that arrive together (a paste, a sync) are looked up once.
+const IMAGE_REFRESH_MS = 300;
 // The branch glyph from the Treepad app icon (public/icons/treepad-mark.svg), drawn like Obsidian's line icons.
 const ICON = 'treepad';
 // The glyph is centered and enlarged to the size of Obsidian's built-in icons, keeping their stroke width.
@@ -205,6 +207,9 @@ class TreepadView extends ItemView {
   private previewRange: Range | null = null;
   private previewFrame = 0;
   private stopWaitingForStyles: (() => void) | null = null;
+  private readonly calloutIcons = new Map<string, Element | null>();
+  /** The tree and its exports read together: on phones and tablets one image at a time is in memory at its full size. */
+  private readonly imageTurns = createTurns(Platform.isMobile ? 1 : 2);
   private readonly admitLocalImageBytes = createImageByteRate();
   private historyActions: Record<HistorySide, HTMLElement> | null = null;
 
@@ -279,14 +284,24 @@ class TreepadView extends ItemView {
       allowImageClipboard: () => !Platform.isMobile,
       allowPointerBranchExport: true, exportBranch: capture => void this.previewBranchExport(capture),
       preserveHeadingOnCut: true, readClipboard: !this.plugin.internalClipboardActive && canReadClipboard() ? readClipboard : null, onAlignment: (align: boolean) => this.plugin.setAlignment(align),
-      canResolveLocalImage: (target: string) => Platform.isDesktopApp && Boolean(safeImagePath(target)),
+      embedImages: true,
+      canResolveLocalImage: (target: string) => {
+        const image = this.vaultImagePath(target);
+        // A label drawn again before the refresh does not hide that the image changed since it was read.
+        if (!this.shownImages.has(target)) this.shownImages.set(target, image);
+        return image !== null;
+      },
       resolveLocalImage: target => this.resolveVaultLocalImage(target),
-      exportRasterImages: Platform.isDesktopApp && this.app.vault.adapter instanceof FileSystemAdapter ? {
+      // What is read is a thumbnail already; an empty one is an image that could not be decoded.
+      makeImageThumbnail: async image => image instanceof Blob && image.size ? image : null,
+      exportRasterImages: {
         scope: () => this.requestedFile?.path ?? null,
         read: target => this.resolveVaultLocalImage(target),
-        normalize: normalizeTreeExportPhoto
-      } : null,
-      obsidianSyntax: true, multicolorMarks: this.plugin.markPalette, showBlocks: this.plugin.showBlocks, math, diagrams, documentKey: () => this.requestedFile?.path ?? '',
+        normalize: source => normalizeTreeExportPhoto(source, true),
+        // Each image is a thumbnail of at most 320 × 200 pixels. The reads are spread over time (createImageByteRate).
+        maxCount: 300, maxBytes: 48 * 1024 * 1024, timeout: 120_000
+      },
+      obsidianSyntax: true, obsidianMarkdown: true, calloutIcon: (type: string) => this.calloutIcon(type), multicolorMarks: this.plugin.markPalette, showBlocks: this.plugin.showBlocks, math, diagrams, documentKey: () => this.requestedFile?.path ?? '',
       saveDrawing: (svg: string, kind: 'diagram' | 'formula') => this.saveDrawing(svg, kind),
       showDrawingMenu: (event: MouseEvent, items: {label: string, run: () => void}[]) => this.showDrawingMenu(event, items), keptText: this.plugin.keptText, openLink: (link: HTMLAnchorElement | SVGAElement) => this.openLink(link),
       onFinishEditing: (input: HTMLElement) => {
@@ -308,6 +323,7 @@ class TreepadView extends ItemView {
         this.register(() => viewport.removeEventListener('resize', update));
       }
     }
+    this.registerEvent(this.app.workspace.on('css-change', () => this.calloutIcons.clear()));
     this.tree.setAlignment(this.plugin.alignByDepth);
     this.tree.update();
     // Every device has the same header: Undo, Redo and Obsidian's ⋯, with Back to note first on phones. The exports
@@ -327,6 +343,21 @@ class TreepadView extends ItemView {
       this.registerDomEvent(treeHost, type, () => window.requestAnimationFrame(() => this.syncHistoryActions()));
     }
     await this.follow(this.plugin.currentFile());
+  }
+
+  /** The icon of a type of callout, as the theme and the snippets set it (`--callout-icon`: an icon's name, or an SVG). */
+  private calloutIcon(type: string) {
+    let icon = this.calloutIcons.get(type);
+    if (icon === undefined) {
+      const probe = this.contentEl.createDiv({cls: 'callout treepad-plugin-callout-probe', attr: {'data-callout': type}});
+      const value = probe.win.getComputedStyle(probe).getPropertyValue('--callout-icon').trim().replace(/^(['"])(.*)\1$/s, '$2');
+      probe.remove();
+      icon = value.startsWith('<svg') ? sanitizeHTMLToDom(value).querySelector('svg') : getIcon(value);
+      this.calloutIcons.set(type, icon);
+    }
+    const shown = icon?.cloneNode(true) as SVGSVGElement | undefined;
+    shown?.setAttribute('aria-hidden', 'true');
+    return shown ?? null;
   }
 
   onPaneMenu(menu: Menu, source: string) {
@@ -397,6 +428,7 @@ class TreepadView extends ItemView {
       this.cursor = null;
       this.clearPreviewSelection();
       this.tree.reset();
+      this.shownImages.clear();
       this.text = '';
       this.file = null;
       this.fileLabel!.textContent = file?.path ?? t('openMarkdown');
@@ -486,7 +518,8 @@ class TreepadView extends ItemView {
     this.cursor = selection.from;
     if (this.text !== text) {
       this.text = text;
-      this.tree.refreshTree();
+      // Typing redraws the tree when it pauses (#436).
+      this.tree.queueUpdate();
     } else if (!this.ownedRange) {
       this.tree.selectFromEditor();
     }
@@ -789,16 +822,23 @@ class TreepadView extends ItemView {
     return path;
   }
 
-  private async resolveVaultLocalImage(target: string) {
+  /** The thumbnail of an image of the note: null when there is none, empty when it could not be decoded. */
+  private resolveVaultLocalImage(target: string) {
+    return this.imageTurns(async () => {
+      const image = await this.readVaultLocalImage(target);
+      return image instanceof Blob ? await vaultThumbnail(image) ?? new Blob([]) : image;
+    });
+  }
+
+  private async readVaultLocalImage(target: string) {
     const source = this.requestedFile;
     const requestRevision = this.revision;
-    const disk = this.app.vault.adapter;
-    if (!(disk instanceof FileSystemAdapter) || !source) return null;
+    if (!source) return null;
     try {
-      const read = desktopRasterReader(disk);
+      const read = vaultImageReader(this.app);
       if (!read) return null;
       let retryAfter:number|null=0;
-      const blob = await readVaultImage(this.app,source,target,(file: unknown)=>file instanceof TFile,read,bytes=>{
+      const blob = await readVaultImage(this.app,source,target,vaultFiles,read,bytes=>{
         if(this.requestedFile!==source || this.revision!==requestRevision)return false;
         if(this.admitLocalImageBytes(bytes))return true;
         retryAfter=this.admitLocalImageBytes.retryAfter(bytes);
@@ -807,6 +847,35 @@ class TreepadView extends ItemView {
       if(retryAfter)return photoRetryAfter(retryAfter);
       return this.tree && source === this.requestedFile && this.revision===requestRevision ? blob : null;
     } catch {return null}
+  }
+
+  private imageRefresh = 0;
+  /** The path each image of the tree had when it was first drawn since the last refresh, or null without a file to show. */
+  private readonly shownImages = new Map<string, string | null>();
+  /** The files that came, changed or went since the last refresh. */
+  private readonly changedFiles = new Set<string>();
+  /** The path of the image file a target of the shown note means, or null when there is none to show. */
+  private vaultImagePath(target: string) {
+    return findVaultImage(this.app, this.requestedFile, target, vaultFiles)?.path ?? null;
+  }
+
+  /** After a file of the vault came, changed or went: an attachment can sync later than its note, for example. */
+  queueImageRefresh(path: string) {
+    this.changedFiles.add(path);
+    this.scheduleImageRefresh();
+  }
+
+  private scheduleImageRefresh() {
+    window.clearTimeout(this.imageRefresh);
+    this.imageRefresh = window.setTimeout(() => {
+      if (this.tree?.editing) return this.scheduleImageRefresh();
+      // A target means another file now, or the file it means was written, whatever its date and size say.
+      const changed = [...this.shownImages].some(([target, path]) => this.vaultImagePath(target) !== path || path !== null && this.changedFiles.has(path));
+      this.changedFiles.clear();
+      if (!changed) return;
+      this.shownImages.clear();
+      this.tree?.refreshImages();
+    }, IMAGE_REFRESH_MS);
   }
 
   private pinTreeExport(file: TFile) {
@@ -886,6 +955,20 @@ class TreepadView extends ItemView {
       this.exporting = false;
     }
   }
+}
+
+/** What finds the images of a note (vault-images.js), from Obsidian's API. */
+const vaultFiles = {getLinkpath, isFile: (file: unknown): file is TFile => file instanceof TFile};
+const vaultThumbnail = (image: Blob) => makeTreeThumbnail(image, {decode: (blob: ImageBitmapSource) => decodeVaultImage(blob as Blob)});
+
+/**
+ * How the app reads the bytes of a vault image. On phones and tablets a vault is a folder the system gives the app, and
+ * Obsidian's own API reads it. On desktop, where a link in the vault can lead out of it, the file is checked first.
+ */
+function vaultImageReader(app: App) {
+  const disk = app.vault.adapter;
+  if (Platform.isDesktopApp) return disk instanceof FileSystemAdapter ? desktopRasterReader(disk) : null;
+  return (file: TFile) => app.vault.readBinary(file);
 }
 
 /**
@@ -1019,6 +1102,15 @@ export default class TreepadPlugin extends Plugin {
       this.installMarkdownActions();
       this.pairActiveNote();
       this.follow(this.currentFile());
+      // Obsidian also reports every file it finds while it starts, before this.
+      const images = (file: unknown, oldPath?: unknown) => {
+        if (!(file instanceof TFile) || !isVaultImage(file) && typeof oldPath !== 'string') return;
+        for (const view of this.views()) view.queueImageRefresh(file.path);
+      };
+      this.registerEvent(this.app.vault.on('create', images));
+      this.registerEvent(this.app.vault.on('modify', images));
+      this.registerEvent(this.app.vault.on('rename', images));
+      this.registerEvent(this.app.vault.on('delete', images));
     });
   }
 

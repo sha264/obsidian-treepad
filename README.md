@@ -35,6 +35,10 @@ Use it for:
   **Multicolor importance marks** in the plugin settings to give a node one of seven colors.
 - **Markdown formatting in the nodes.** Bold, italics, strikethrough, code, links, wikilinks and tags are
   shown in the tree, and task checkboxes can be ticked there.
+- **Obsidian's own syntax.** Callouts (folding ones too), `==highlights==` and footnotes look as they do in reading view, and
+  `%%comments%%` and `^block-ids` are hidden. Editing a node shows its source, and nothing is lost when it moves.
+- **Images in the tree.** PNG, JPEG and WebP images of your vault, embedded (`![[image.png]]`) or as Markdown
+  images, appear as thumbnails on desktop and mobile, and in exports.
 - **Focus on a subtree, not on folding.** Selecting a node colors its whole subtree in the tree and in the
   note. Fit the view to it, and copy, cut or paste it as a unit; a copied subtree keeps its structure when
   pasted into another note or another app.
@@ -99,8 +103,9 @@ and other features work offline.
 
 It reads and writes only the notes in your vault and its own plugin folder (where it keeps the fonts and the
 "Align by depth" and "Multicolor importance marks" settings). It changes a note only when you edit the tree, and creates a file only when you
-confirm an export. Links in the tree open only when you select them. On desktop it shows images of the vault in the
-tree by reading the image files directly with Node.js, refusing files outside the vault and links that lead out of it.
+confirm an export. Links in the tree open only when you select them. It shows images of the
+vault in the tree and never loads images from the web. On mobile it reads them with Obsidian's API; on desktop it reads
+the image files directly with Node.js, refusing files outside the vault and links that lead out of it.
 
 - **Clipboard**: Copy, Cut and Paste of nodes, and copying a code block or a node image, use the system clipboard
   only when you choose them. Copied subtrees are also kept in the app's local storage so you can paste them into

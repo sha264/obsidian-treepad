@@ -172,8 +172,8 @@ export function createTextEditor(viewport, {t, signal, topInset, anchorOf, getDo
     });
     place();
     input.focus({preventScroll: true});
-    // Before the closing fence of code or a formula, so typing goes on where its text ends.
-    const closing = /\n[ \t]*(?:`{3,}|~{3,}|\$\$)[ \t]*$/.exec(input.value);
+    // Before the closing fence of code, a formula or a comment, so typing goes on where its text ends.
+    const closing = /\n[ \t]*(?:`{3,}|~{3,}|\$\$|%%)[ \t]*$/.exec(input.value);
     const caret = closing && closing.index > input.value.indexOf('\n') ? closing.index : input.value.length;
     input.setSelectionRange(caret, caret);
     if (from) {

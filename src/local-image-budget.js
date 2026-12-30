@@ -103,6 +103,18 @@ export function createImagePresentation({limit=8, makeURL=blob=>URL.createObject
  };
 }
 
+/** Runs at most `limit` tasks at a time, in the order they came. */
+export function createTurns(limit){
+ const waiting=[];
+ let active=0;
+ return async task=>{
+  if(active<limit)active++;
+  else await new Promise(resolve=>waiting.push(resolve));
+  // A task that ends hands its place to the next one.
+  try{return await task()}finally{const next=waiting.shift();if(next)next();else active--}
+ };
+}
+
 // Replenishing admission bound, shared by one view across note switches.
 export function createImageByteRate({limit=16*1024*1024,windowMs=1000,maxStarts=16,now=()=>performance.now()}={}){
  const accepted=[];

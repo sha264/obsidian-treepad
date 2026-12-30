@@ -1,6 +1,19 @@
 export const THUMBNAIL_WIDTH=320;
 export const THUMBNAIL_HEIGHT=200;
-export async function makeTreeThumbnail(blob,{decode=createImageBitmap,makeCanvas=(w,h)=>new OffscreenCanvas(w,h)}={}){
+// iOS has OffscreenCanvas from 16.4; before it, a canvas element that is never in the page does the same.
+function rasterCanvas(width,height){
+ if(typeof OffscreenCanvas==='function')return new OffscreenCanvas(width,height);
+ const canvas=document.createElement('canvas');
+ canvas.width=width;canvas.height=height;
+ return canvas;
+}
+/** The canvas as a file. WebKit does not encode WebP and gives a PNG instead, as the standard says. */
+function canvasBlob(canvas,options){
+ if(canvas.convertToBlob)return canvas.convertToBlob(options);
+ return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('The image could not be encoded')),
+  options.type,options.quality));
+}
+export async function makeTreeThumbnail(blob,{decode=createImageBitmap,makeCanvas=rasterCanvas}={}){
  if(!(blob instanceof Blob)||typeof decode!=='function')return null;
  let bitmap;
  try{
@@ -9,7 +22,7 @@ export async function makeTreeThumbnail(blob,{decode=createImageBitmap,makeCanva
   const width=Math.max(1,Math.round(bitmap.width*scale)),height=Math.max(1,Math.round(bitmap.height*scale));
   const canvas=makeCanvas(width,height);
   canvas.getContext('2d').drawImage(bitmap,0,0,width,height);
-  const result=await canvas.convertToBlob({type:'image/webp',quality:0.8});
+  const result=await canvasBlob(canvas,{type:'image/webp',quality:0.8});
   return result.size<=300*1024?result:null;
  } catch {return null}
  finally{bitmap?.close()}
@@ -112,9 +125,9 @@ export async function normalizeTreeExportPhoto(source,displayed){
     if(!thumb)return null;
     const image=await createImageBitmap(thumb);
     try{
-      const canvas=new OffscreenCanvas(image.width,image.height);
+      const canvas=rasterCanvas(image.width,image.height);
       canvas.getContext('2d').drawImage(image,0,0);
-      const png=await canvas.convertToBlob({type:'image/png'});
+      const png=await canvasBlob(canvas,{type:'image/png'});
       return png.type==='image/png'?{width:image.width,height:image.height,bytes:new Uint8Array(await png.arrayBuffer())}:null;
     }finally{image.close();}
 }

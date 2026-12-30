@@ -12,6 +12,9 @@ const scheme = /^[a-z][a-z\d+.-]*:/i;
 // places, by the tree (tree-dom.js). Obsidian's tags (`#tag`, shown in the Obsidian plugin only) are found in text.
 export const wikiLinkAt = /\[\[([^[\]|]+?)(?:\|([^[\]]*))?\]\]/y;
 export const obsidianTagSource = String.raw`(^|\s)#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)`;
+// Obsidian's own rule: anything but spaces and this punctuation, and not only digits.
+const notInTag = String.raw`\s\u2000-\u206F\u2E00-\u2E7F'!"#$%&()*+,.:;<=>?@^\x60{|}~\[\]\\\u{F0000}-\u{FFFFD}`;
+export const obsidianAnyTagSource = String.raw`(^|\s)#(?!\d+(?:[${notInTag}]|$))([^${notInTag}]+)`;
 
 /** The destination of a GFM autolink literal as Markdown parsing gives it (`www.…` → `http://www.…`, mail → mailto:). */
 export function literalDestination(text) {
@@ -69,10 +72,25 @@ export function wikiLink(target) {
   return {kind: 'wiki', path: note.split('/').map(part => part.trim()).filter(Boolean), heading, block};
 }
 
-/** What a wikilink shows: its alias, else `Note > Heading` (Obsidian's form), `Heading` for one in the same note. */
-export function wikiLinkName(target, alias) {
+/** What a wikilink shows: its alias, else `Note > Heading` (Obsidian's form), `Heading` for one in the same note. `caret`
+ *  keeps the `^` of a block reference, as Obsidian does. */
+export function wikiLinkName(target, alias, caret = false) {
   if (alias?.trim()) return alias.trim();
-  return headingParts(target.trim().replace(/#\^/g, '#')).join(' > ');
+  return headingParts(caret ? target.trim() : target.trim().replace(/#\^/g, '#')).join(' > ');
+}
+
+/**
+ * The name of an image Obsidian embeds (`![[image.png|300]]`): its alias without the size, which is a width or
+ * `width x height` in the last part, else its path.
+ */
+export function wikiImageName(target, alias, caret = false) {
+  return wikiLinkName(target, alias?.replace(/(?:^|\|)\s*\d+(?:x\d+)?\s*$/, ''), caret);
+}
+
+/** The file name of a Markdown image's destination, for an image without alternative text; null for an address. */
+export function imageFileName(url) {
+  if (scheme.test(url) || url.startsWith('//')) return null;
+  return decodePart(url.split(/[?#]/)[0].split('/').pop()).trim() || null;
 }
 
 /**

@@ -7,9 +7,14 @@ import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import remarkFrontmatter from 'remark-frontmatter';
 import {remarkTex} from './math-syntax.js';
+import {blockIdStart, isOnlyBlockId, remarkObsidian} from './obsidian-syntax.js';
 import {translate} from './messages.js';
 
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatter, ['yaml', 'toml']).use(remarkTex);
+// The Obsidian plugin's, which reads Obsidian's own syntax too (docs/SPEC.md#obsidian特有の記法).
+const obsidianParser = parser().use(remarkObsidian);
+/** The parser of a document (or an edit or options), as it was read. @param {{obsidian?: boolean}} read */
+const parserOf = ({obsidian}) => obsidian ? obsidianParser : parser;
 export class EditError extends Error {
   constructor(code) {
     super(translate('ja', code));
@@ -55,17 +60,18 @@ export const staleTreeEdit = translate('ja', 'staleTreeEdit');
  *  `body`: in a tree with blocks, the paragraph right after the heading, without a blank line. */
 /** @typedef {MarkdownNodeBase & {type: 'item', marker: string, indent: number, indentText: string, gap: number,
  *  bodyIndent: number, blockPrefix: string, bare: boolean, body?: ItemBody, ast: import('mdast').ListItem}} ListNode */
-/** @typedef {'paragraph'|'code'|'mermaid'|'math'|'table'|'heading'|'footnote'|'quote'} BlockKind A `heading` block is one inside a quote or a
- *  list item, which starts no section. A `quote` is a whole block quote with all it holds. */
+/** @typedef {'paragraph'|'code'|'mermaid'|'math'|'table'|'heading'|'footnote'|'quote'|'comment'} BlockKind A `heading` block is one inside a quote or a
+ *  list item, which starts no section. A `quote` is a whole block quote with all it holds. A `comment` is Obsidian's `%%` block. */
 /** @typedef {{kind: BlockKind, start: number, end: number, raw: string, ast: import('mdast').RootContent}} ItemBody What an item's first block holds
  *  beyond the title line: the further lines of a paragraph, or the whole of any other block. */
 /** @typedef {MarkdownNodeBase & {type: 'block', kind: BlockKind, indent: number, blockPrefix: string,
  *  ast: import('mdast').RootContent}} BlockNode A block other than a section heading or a list item. It has no children. */
 /** @typedef {HeadingNode|ListNode|BlockNode} MarkdownNode */
-/** @typedef {{source: string, urls: Map<string, string>}} LinkDefinitions The link reference definitions of a document
- *  (`[id]: url`): their Markdown, given to each label's parsing, and their destinations by identifier. */
+/** @typedef {{source: string, urls: Map<string, string>, key?: string, footnotes?: Map<string, number>}} LinkDefinitions The link
+ *  reference definitions of a document (`[id]: url`): their Markdown, given to each label's parsing, and their destinations
+ *  by identifier. For Obsidian also its footnotes, by identifier with the number each shows; `key` differs with those. */
 /** @typedef {{text: string, roots: MarkdownNode[], nodes: MarkdownNode[], headings: HeadingNode[],
- *  listItemStarts: Set<number>, blocks: BlockNode[], hasBlocks?: boolean, definitions?: LinkDefinitions, editBlock?: string, editBlockCode?: string, treeFocusOffset?: number}} ParsedDocument */
+ *  listItemStarts: Set<number>, blocks: BlockNode[], hasBlocks?: boolean, obsidian?: boolean, definitions?: LinkDefinitions, editBlock?: string, editBlockCode?: string, treeFocusOffset?: number}} ParsedDocument */
 
 export function mixedLineEndings(text) {
   const hasCRLF = text.includes('\r\n');
@@ -83,12 +89,12 @@ export function assertTreeEditable(doc, ...nodes) {
 }
 
 /** @typedef {{start: number, end: number, text: string}} RangeEdit */
-/** @typedef {{before: string, edits: RangeEdit[], focusOffset: number, blocks?: boolean, verifyMove?: (document: ParsedDocument) => void}} TreeEdit
- *  `blocks`: the tree it was made on shows blocks, so the result is read the same way. */
+/** @typedef {{before: string, edits: RangeEdit[], focusOffset: number, blocks?: boolean, obsidian?: boolean, verifyMove?: (document: ParsedDocument) => void}} TreeEdit
+ *  `blocks`: the tree it was made on shows blocks, so the result is read the same way; so is `obsidian`. */
 
 /** @param {{text: string}} doc @param {number} focusOffset @param {...RangeEdit} edits @returns {TreeEdit} */
 function treeEdit(doc, focusOffset, ...edits) {
-  return {before: doc.text, edits, focusOffset, ...(doc.hasBlocks && {blocks: true})};
+  return {before: doc.text, edits, focusOffset, ...(doc.hasBlocks && {blocks: true}), ...(doc.obsidian && {obsidian: true})};
 }
 
 function validOffset(text, offset) {
@@ -103,7 +109,7 @@ export function prepareTreeEdit(current, change) {
   if (text === current) return null;
   if (!validOffset(text, change.focusOffset)) reject('unsupportedMarkdown');
   const known = results.get(change);
-  const updated = known?.text === text ? known : parseDocument(text, {blocks: change.blocks});
+  const updated = known?.text === text ? known : parseDocument(text, {blocks: change.blocks, obsidian: change.obsidian});
   assertTreeEditable(updated);
   change.verifyMove?.(updated);
   return {edits: change.edits, text, document: updated};
@@ -125,7 +131,7 @@ function firstSafe(...ways) {
     first ??= change;
     const text = editedText(change.before, change);
     if (text === change.before) return change;
-    const updated = parseDocument(text, {blocks: change.blocks});
+    const updated = parseDocument(text, {blocks: change.blocks, obsidian: change.obsidian});
     try {
       assertTreeEditable(updated);
       change.verifyMove?.(updated);
@@ -153,6 +159,7 @@ function blockContent(text, block) {
     const fenced = /^(?:`{3}|~{3})/.test(text.slice(offsetOf(block), offsetOf(block) + 3));
     return ['code', block.lang, block.meta, fenced ? value : value.replace(/(?:\n[ \t]*)+$/, '')];
   }
+  if (block.type === 'comment') return [block.type, block.value];
   if (block.type === 'blockquote' || block.type === 'footnoteDefinition' || block.type === 'list' || block.type === 'listItem') {
     return [block.type, block.ordered ? block.start : null, block.checked ?? null, ...block.children.map(child => blockContent(text, child))];
   }
@@ -203,7 +210,7 @@ function sameEntries(doc, entries, other, others, {releveled = false, asItems = 
 }
 
 /** Text as a document of its own, not at its very start, where `---` opens a frontmatter. */
-const readAlone = (doc, text) => parseDocument(eolOf(text) + text, {blocks: doc.hasBlocks});
+const readAlone = (doc, text) => parseDocument(eolOf(text) + text, {blocks: doc.hasBlocks, obsidian: doc.obsidian});
 
 /** Where text that the edits leave alone is after them. */
 const shiftedBy = edits => offset => edits.reduce((at, edit) =>
@@ -327,6 +334,7 @@ function blockKind(block) {
     case 'paragraph': case 'table': case 'heading': return block.type;
     case 'code': return block.lang?.toLowerCase() === 'mermaid' ? 'mermaid' : 'code';
     case 'math': return 'math';
+    case 'comment': return 'comment';
     case 'footnoteDefinition': return 'footnote';
     case 'blockquote': return 'quote';
     default: return null;
@@ -389,9 +397,9 @@ function lineDetails(text, ast) {
   const details = new Map();
   const visit = block => {
     const start = offsetOf(block);
-    if (block.type === 'code' || block.type === 'math') {
+    if (block.type === 'code' || block.type === 'math' || block.type === 'comment') {
       const {column, count} = blockLines(text, start);
-      const fenced = block.type === 'math' || /^(?:`{3}|~{3})/.test(text.slice(start, start + 3));
+      const fenced = block.type !== 'code' || /^(?:`{3}|~{3})/.test(text.slice(start, start + 3));
       const first = lineStart(text, start);
       for (let at = fenced ? lineEnd(text, first) : first; at < endOffsetOf(block); at = lineEnd(text, at)) {
         details.set(at, {column: column + (fenced ? 0 : 4), quotes: count, first: at === first});
@@ -475,28 +483,30 @@ function placeSource(text, ast, {start, end}, {quotes = 0, indent = 0, body = in
  * instead, as the further lines of an item are the item's. A block quote is then one node, with nothing in it a node
  * of its own; without `blocks` the lists in it are nodes as ever, and a heading in it is a hidden block. Other headings and items are the same either way, and
  * `blocks` of the result lists the blocks in both cases, so an edit of a tree that does not show them can keep them.
+ * With `obsidian`, Obsidian's own syntax is read too: a `%%` comment is then a block, and nothing in it is a node.
  * @param {string} text
- * @param {{blocks?: boolean}} [options]
+ * @param {{blocks?: boolean, obsidian?: boolean}} [options]
  * @returns {ParsedDocument}
  */
-export function parseDocument(text, {blocks = false} = {}) {
+export function parseDocument(text, {blocks = false, obsidian = false} = {}) {
   const blocked = {text, roots: [], nodes: [], headings: [], listItemStarts: new Set(), blocks: [], editBlock: unsupportedMarkdown, editBlockCode: 'unsupportedMarkdown'};
   if (/^\uFEFF|\0|\uFFFD/u.test(text) || mixedLineEndings(text)) return blocked;
   try {
-    return parseTree(text, blocked, blocks);
+    return parseTree(text, blocked, blocks, obsidian);
   } catch {
     // Keep the source available even if the Markdown parser exceeds its limits.
     return blocked;
   }
 }
 
-function parseTree(text, blocked, withBlocks) {
-  const ast = parser.parse(text);
+function parseTree(text, blocked, withBlocks, obsidian) {
+  const ast = parserOf({obsidian}).parse(text);
   if (/^(---|\+\+\+)[ \t]*(?:\r?\n|$)/.test(text) && !['yaml', 'toml'].includes(ast.children[0]?.type)) return blocked;
   const blocks = [...ast.children];
   const itemOffsets = new Set();
   const markOffsets = new Map();
   const definitionBlocks = [];
+  const footnotes = [];
   while (blocks.length) {
     const block = blocks.pop();
     if (block.type === 'definition') {
@@ -518,12 +528,18 @@ function parseTree(text, blocked, withBlocks) {
       if (fence && (lastStart <= offsetOf(block) || !new RegExp(`^(?:[ \\t]*>[ \\t]?)*[ \\t]*${fence[0]}{${fence.length},}[ \\t]*$`).test(getLine(text, lastStart)))) return blocked;
       continue;
     }
-    // A formula that does not end could go on over everything after it.
-    if (block.type === 'math') {
+    // A formula or comment that does not end could go on over everything after it.
+    if (block.type === 'math' || block.type === 'comment') {
       if (!block.closed) return blocked;
       continue;
     }
-    if (block.type === 'text' && /(?:\$\$|%%)/.test(text.slice(offsetOf(block), endOffsetOf(block)))) return blocked;
+    if (block.type === 'text') {
+      const raw = text.slice(offsetOf(block), endOffsetOf(block));
+      // A marker without its other half could be a formula or a comment this parser does not see. For Obsidian it sees
+      // every comment, and `%%` left in a line of text is text.
+      if ((obsidian ? /\$\$/ : /(?:\$\$|%%)/).test(raw)) return blocked;
+    }
+    if (obsidian && /^(?:footnote|inlineFootnote)/.test(block.type)) footnotes.push(block);
     if (block.children) {
       for (const child of block.children) blocks.push(child);
     }
@@ -549,10 +565,17 @@ function parseTree(text, blocked, withBlocks) {
       ast: astNode, ...extra
     };
     const titleOffset = n.titleStart ?? start;
-    const titleLength = titleWithoutTrailingSpace(raw).length;
+    let titleLength = titleWithoutTrailingSpace(raw).length;
     // Of the blocks, only a paragraph can end with a mark.
-    const marks = extra.kind && extra.kind !== 'paragraph' ? []
-      : trailingMarks(raw, titleLength, offset => markOffsets.get(titleOffset + offset));
+    const marksUpTo = length => extra.kind && extra.kind !== 'paragraph' ? []
+      : trailingMarks(raw, length, offset => markOffsets.get(titleOffset + offset));
+    let marks = marksUpTo(titleLength);
+    // Obsidian's block id stays the end of its block, after the marks.
+    if (obsidian && !marks.length) {
+      const before = titleWithoutTrailingSpace(raw.slice(0, blockIdStart(raw.slice(0, titleLength)))).length;
+      marks = marksUpTo(before);
+      if (marks.length) titleLength = before;
+    }
     if (marks.length) {
       // The rightmost of the marks ending the title is its color, so concurrent edits settle on one color.
       const commentStart = marks.at(-1).start;
@@ -571,6 +594,12 @@ function parseTree(text, blocked, withBlocks) {
     return n;
   }
 
+  function bodyOf(kind, block, start, from, end) {
+    const raw = blockSource(text, start, from, end, kind);
+    // A block id on its own line below the title is hidden, as one at the end of the title is.
+    return {kind, start: from, end, raw, ast: block, ...(obsidian && kind === 'paragraph' && isOnlyBlockId(raw) && {hidden: true})};
+  }
+
   function addBlock(block, parent) {
     const kind = blockKind(block);
     if (!kind) return;
@@ -578,7 +607,7 @@ function parseTree(text, blocked, withBlocks) {
     if (withBlocks && parent?.type === 'heading' && kind === 'paragraph' && lineStart(text, start) === headingContentEnd(text, parent)) {
       // Text right below a heading goes on from its title, as the further lines of an item do. After a blank line it is
       // a node of its own.
-      parent.body = {kind, start, end, raw: blockSource(text, start, start, end, kind), ast: block};
+      parent.body = bodyOf(kind, block, start, start, end);
       return;
     }
     if (parent?.type === 'item' && parent.titleStart !== undefined && lineStart(text, start) === lineStart(text, parent.titleStart)) {
@@ -591,7 +620,7 @@ function parseTree(text, blocked, withBlocks) {
         const quotes = blockLines(text, start).quotesOf(line);
         from += quotes.length + leading(line.slice(quotes.length)).length;
       }
-      parent.body = {kind, start: from, end, raw: blockSource(text, start, from, end, kind), ast: block};
+      parent.body = bodyOf(kind, block, start, from, end);
       return;
     }
     const before = text.slice(lineStart(text, start), start);
@@ -600,8 +629,12 @@ function parseTree(text, blocked, withBlocks) {
       kind, indent: indentSize(before.slice(blockPrefix.length), indentSize(blockPrefix)), blockPrefix,
       canRename: false, titleStart: start, titleEnd: end
     });
-    n.raw = blockSource(text, start, start, start + n.raw.length, kind);
-    if (n.importance) n.sourceRaw = blockSource(text, start, start, end, kind);
+    n.raw = blockSource(text, start, start, end, kind);
+    if (n.importance) {
+      n.sourceRaw = n.raw;
+      const at = n.raw.lastIndexOf(n.markRun);
+      n.raw = n.raw.slice(0, at) + n.raw.slice(at + n.markRun.length);
+    }
   }
 
   function addNestedBlocks(block, parent) {
@@ -628,7 +661,7 @@ function parseTree(text, blocked, withBlocks) {
         // The item's text starts on the line after its marker; it is read as if it were written beside the marker.
         const from = lineStart(text, offsetOf(first));
         // A task's paragraph starts after its checkbox.
-        const task = typeof item.checked === 'boolean' ? /\[[ \txX]\][ \t]+$/.exec(text.slice(from, offsetOf(first)))?.[0] ?? '' : '';
+        const task = typeof item.checked === 'boolean' ? /\[[^\]]{1,2}\][ \t]+$/.exec(text.slice(from, offsetOf(first)))?.[0] ?? '' : '';
         details.contentStart = offsetOf(first) - task.length;
         details.raw = getLine(text, from).slice(details.contentStart - from);
         details.contentEnd = details.contentStart + details.raw.length;
@@ -694,8 +727,8 @@ function parseTree(text, blocked, withBlocks) {
       text.slice(node.titleStart, node.titleEnd) !== sourceTitle(node))) return blocked;
     siblingEnds.set(node.parent, node.end);
   }
-  const parsed = {text, roots, nodes, headings, listItemStarts, blocks: docBlocks, ...(withBlocks && {hasBlocks: true}),
-    definitions: linkDefinitions(text, definitionBlocks)};
+  const parsed = {text, roots, nodes, headings, listItemStarts, blocks: docBlocks, ...(withBlocks && {hasBlocks: true}), ...(obsidian && {obsidian: true}),
+    definitions: linkDefinitions(text, definitionBlocks, obsidian ? footnotes : null)};
   trees.set(parsed, ast);
   return parsed;
 }
@@ -724,14 +757,27 @@ function trailingMarks(raw, title, colorAt) {
   return marks;
 }
 
+/**
+ * Where in a title or a paragraph its mark goes: at the end, but before a block id of Obsidian, which must stay the end.
+ * -1 when there is no place: after an id that is all of the text the mark would end it, and before it the mark would be a
+ * block of its own.
+ */
+function markPlace(text, obsidian) {
+  if (obsidian && isOnlyBlockId(text)) return -1;
+  const end = titleWithoutTrailingSpace(text).length;
+  return obsidian ? titleWithoutTrailingSpace(text.slice(0, blockIdStart(text.slice(0, end)))).length || end : end;
+}
+
 /** Whether a title (without trailing space) ends with marks, read by the same parser and rules as a document's. */
-function endsWithMark(title) {
+function endsWithMark(title, obsidian) {
+  const place = markPlace(title, obsidian);
+  if (place >= 0) title = title.slice(0, place);
   const colors = new Map();
   const visit = node => {
     if (node.type === 'html' && markByComment.has(node.value)) colors.set(offsetOf(node), markByComment.get(node.value));
     for (const child of node.children ?? []) visit(child);
   };
-  visit(parser.parse(title));
+  visit(parserOf({obsidian}).parse(title));
   return trailingMarks(title, title.length, offset => colors.get(offset)).length > 0;
 }
 
@@ -743,8 +789,10 @@ export function renameNode(doc, node, raw) {
   const title = titleWithoutTrailingSpace(raw);
   // Keep the marks as written; a name typed with a mark of its own keeps that one. Whether the name ends with a mark
   // is decided as for any title, so text that only looks like one (escaped, in code) does not replace the color.
-  const text = node.markRun && !endsWithMark(title)
-    ? `${title}${node.markRun}${raw.slice(title.length)}` : raw;
+  const at = markPlace(title, doc.obsidian);
+  const kept = node.markRun && !endsWithMark(title, doc.obsidian);
+  if (kept && at < 0) reject('textLosesMark');
+  const text = kept ? `${raw.slice(0, at)}${node.markRun}${raw.slice(at)}` : raw;
   return titleEdit(doc, node, {start: node.titleStart, end: node.titleEnd, text});
 }
 
@@ -897,10 +945,18 @@ export function editText(doc, node, text) {
   };
   // The mark stays at the end, or with the first paragraph where the text ends with another block.
   const typed = text.split('\n'), texts = [typed];
-  if (marks && !endsWithMark(titleWithoutTrailingSpace(text))) {
-    const withMark = at => typed.map((line, index) => index === at ? titleWithoutTrailingSpace(line) + marks : line);
+  if (marks && !endsWithMark(titleWithoutTrailingSpace(text), doc.obsidian)) {
+    /** The text with the mark in its paragraph that ends with the line `at`: nothing when there is no place for it. */
+    const withMark = at => {
+      // A block id on a line of its own stays alone there.
+      const line = at > 0 && markPlace(typed[at], doc.obsidian) < 0 && typed[at - 1].trim() ? at - 1 : at;
+      const place = markPlace(typed[line], doc.obsidian);
+      if (place < 0) return [];
+      return [typed.map((each, index) => index === line ? each.slice(0, place) + marks + titleWithoutTrailingSpace(each.slice(place)) : each)];
+    };
     const blank = typed.findIndex(line => !line.trim());
-    texts.splice(0, 1, withMark(typed.length - 1), ...(blank > 0 ? [withMark(blank - 1)] : []));
+    texts.splice(0, 1, ...withMark(typed.length - 1), ...(blank > 0 ? withMark(blank - 1) : []));
+    if (!texts.length) reject('textLosesMark');
   }
   const around = [];
   const top = lineStart(doc.text, start), bottom = lineEnd(doc.text, Math.max(start, end - 1));
@@ -1017,14 +1073,23 @@ export function setNodeMark(doc, node, color) {
     return titleEdit(doc, node, {...node.importance, text: comment ? space + comment : ''});
   }
   if (!comment) return null;
-  const at = node.type === 'block' ? node.titleEnd : focusOffset + titleWithoutTrailingSpace(node.raw).length;
-  return titleEdit(doc, node, {start: at, end: at, text: ` ${comment}`});
+  // The further lines of a block have the signs of what holds it in the source only.
+  const place = markPlace(node.type === 'block' ? doc.text.slice(node.titleStart, node.titleEnd) : node.raw, doc.obsidian);
+  if (place < 0) reject('cannotMarkBlock');
+  const at = focusOffset + place;
+  // `[/]` right before a line break is text for Obsidian, and a space after it would make it a task.
+  const space = doc.obsidian && node.type === 'item' && /^\[.\]$/.test(node.raw) && node.ast.checked !== true && node.ast.checked !== false ? '' : ' ';
+  const change = titleEdit(doc, node, {start: at, end: at, text: space + comment});
+  // A comment that goes on in the next line would take the mark in.
+  if (doc.obsidian && !prepareTreeEdit(doc.text, change)?.document.nodes.some(({start, mark}) => start === node.start && mark === color)) reject('cannotMarkBlock');
+  return change;
 }
 
 export function taskMarker(node) {
   if (node.type !== 'item') return null;
   if (typeof node.ast.checked !== 'boolean' && !/^\[[ xX]\][ \t]*$/.test(node.raw)) return null;
-  return /^\[[ xX\t]\](?:[ \t]+|$)/.exec(node.raw)?.[0] ?? null;
+  // The parser decides what is a task: any one character for Obsidian.
+  return /^\[[^\]]\](?:[ \t]+|$)/u.exec(node.raw)?.[0] ?? null;
 }
 
 export function toggleTask(doc, node) {
@@ -1035,8 +1100,8 @@ export function toggleTask(doc, node) {
     return titleEdit(doc, node, {start: node.titleStart, end: node.titleStart, text: '[ ] '});
   }
   const start = node.titleStart + 1;
-  const text = /[xX]/.test(marker) ? ' ' : 'x';
-  return treeEdit(doc, node.titleStart, {start, end: start + 1, text});
+  const state = marker.slice(1, marker.indexOf(']'));
+  return treeEdit(doc, node.titleStart, {start, end: start + state.length, text: state.trim() ? ' ' : 'x'});
 }
 
 export function canToggleTask(node) {
@@ -1107,9 +1172,9 @@ export function addChild(doc, node, name = '') {
 }
 
 /** A fragment as one list item, which then holds its body. Copied code that starts with its indent keeps it. */
-function asListItem(text, asBlock = false) {
+function asListItem(doc, text, asBlock = false) {
   if (!asBlock || !/^(?: {4}|\t)/.test(text)) text = text.trimStart();
-  return '- ' + placeSource(text, parser.parse(text), {start: 0, end: text.length}, {}, {quote: '', indent: 2}).slice(2);
+  return '- ' + placeSource(text, parserOf(doc).parse(text), {start: 0, end: text.length}, {}, {quote: '', indent: 2}).slice(2);
 }
 
 /**
@@ -1124,7 +1189,7 @@ export function pasteSubtree(doc, node, clipboardText, {asBlocks = false} = {}) 
   const text = clipboardText.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, '');
   if (!text.trim()) reject('emptyClipboardText');
   const keepBlocks = asBlocks && doc.hasBlocks;
-  const source = keepBlocks || parser.parse(text).children.every(block => block.type === 'list') ? text : asListItem(text, asBlocks);
+  const source = keepBlocks || parserOf(doc).parse(text).children.every(block => block.type === 'list') ? text : asListItem(doc, text, asBlocks);
 
   return pasteChildSource(doc, node, source);
 }
@@ -1188,9 +1253,9 @@ export function pasteSubtreeAt(doc, node, clipboardText, placement, headingText,
       const insert = layoutMovedSubtree(doc.text, at, text.replaceAll('\n', eol), eol, true, '');
       return insertAt(doc, at, insert.text, {parent: null, focus: insert.gap, like: fragment(doc, text)});
     }
-    text = asListItem(text, true);
+    text = asListItem(doc, text, true);
   }
-  const source = parseDocument(text);
+  const source = parseDocument(text, {obsidian: doc.obsidian});
   const item = source.roots[0];
   assertTreeEditable(source, item);
   if (item?.type !== 'item' || source.roots.length !== 1) reject('copySubtreeAgain');
@@ -1221,7 +1286,7 @@ export function pasteMarkdownBranch(doc, node, clipboardText, {allowParagraphs=f
     ? lines.map(line => line.slice(shared.length)) : lines).join('\n');
   if (!text.trim()) reject('emptyClipboardText');
   // As below another text: `---` at the very start opens no frontmatter.
-  const blocks = parser.parse('\n' + text).children;
+  const blocks = parserOf(doc).parse('\n' + text).children;
   const sections = blocks[0]?.type === 'heading';
   const paragraphs = allowParagraphs && blocks.length > 0 && blocks.every(block => block.type === 'paragraph');
   if (!sections && !paragraphs && !blocks.every(block => block.type === 'list')) reject('clipboardNotBranch');
@@ -1675,8 +1740,8 @@ function copiedText(doc, node) {
 export function nodeWithBlocks(doc, node) {
   if (doc.hasBlocks) return node;
   // An item in a quote is no node of such a tree; it is read from its own text.
-  return parseDocument(doc.text, {blocks: true}).nodes.find(candidate => candidate.id === node.id)
-    ?? parseDocument(copySubtreeText(doc, node), {blocks: true}).roots[0] ?? node;
+  return parseDocument(doc.text, {blocks: true, obsidian: doc.obsidian}).nodes.find(candidate => candidate.id === node.id)
+    ?? parseDocument(copySubtreeText(doc, node), {blocks: true, obsidian: doc.obsidian}).roots[0] ?? node;
 }
 
 /** A subtree's whole Markdown, to paste elsewhere. `apart` as in `readsAs`. */
@@ -1734,22 +1799,33 @@ export function findNode(doc, position) {
 }
 
 /** The definitions found in a document, in order; the first of an identifier wins, as in CommonMark. */
-function linkDefinitions(text, blocks) {
+function linkDefinitions(text, blocks, footnotes = null) {
   const sorted = blocks.sort((a, b) => offsetOf(a) - offsetOf(b));
   const urls = new Map();
   for (const block of sorted) if (!urls.has(block.identifier)) urls.set(block.identifier, block.url);
-  return {source: sorted.map(block => text.slice(offsetOf(block), endOffsetOf(block))).join('\n'), urls};
+  const source = sorted.map(block => text.slice(offsetOf(block), endOffsetOf(block)));
+  if (!footnotes?.length) return {source: source.join('\n'), urls};
+  // Footnotes have numbers in the order the text first refers to them, those written in the text included.
+  const numbers = new Map(), names = new Map();
+  let count = 0;
+  for (const block of footnotes.sort((a, b) => offsetOf(a) - offsetOf(b))) {
+    if (block.type === 'inlineFootnote') count++;
+    else if (block.type === 'footnoteReference') numbers.has(block.identifier) || numbers.set(block.identifier, ++count);
+    else if (!names.has(block.identifier)) names.set(block.identifier, /^\[\^(?:\\.|[^\]\\])+\]:/.exec(text.slice(offsetOf(block), endOffsetOf(block)))?.[0]);
+  }
+  source.push(...[...names.values()].filter(Boolean).map(name => `${name} x`));
+  return {source: source.join('\n'), urls, footnotes: numbers, key: `${source.join('\n')}\n${JSON.stringify([...numbers])}`};
 }
 
 /**
  * The inline Markdown of a label. `definitions` (the document's link reference definitions) make its references
  * (`[text][id]`, `[id]`) links, as they are in the document and in the editor.
  */
-export function parseInline(raw, definitions = null) {
+export function parseInline(raw, definitions = null, obsidian = false) {
   const parse = text => {
-    const blocks = parser.parse(definitions?.source ? `${text}\n\n${definitions.source}` : text).children;
+    const blocks = parserOf({obsidian}).parse(definitions?.source ? `${text}\n\n${definitions.source}` : text).children;
     // Lines of a paragraph that only their indent kept from being a list or an underline are shown as they are written.
-    const other = raw.includes('\n') && (blocks[0]?.type === 'heading' || blocks.some((block, index) => index && block.type !== 'definition'));
+    const other = raw.includes('\n') && (blocks[0]?.type === 'heading' || blocks.some((block, index) => index && block.type !== 'definition' && block.type !== 'footnoteDefinition'));
     return other ? undefined : blocks[0];
   };
   let node = parse(raw);
@@ -1768,8 +1844,9 @@ export function parseInline(raw, definitions = null) {
 }
 
 /** The blocks of a fragment, such as a block's `raw`, with the document's link definitions as in `parseInline`. */
-export function parseBlocks(raw, definitions = null) {
-  return parser.parse(definitions?.source ? `${raw}\n\n${definitions.source}` : raw).children;
+export function parseBlocks(raw, definitions = null, obsidian = false) {
+  return parserOf({obsidian}).parse(definitions?.source ? `${raw}\n\n${definitions.source}` : raw).children
+    .filter(block => offsetOf(block) < raw.length || !raw);
 }
 
 function shiftPositions(node, by) {

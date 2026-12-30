@@ -2,9 +2,9 @@ import {displayedTreeImages,treeImageTargets} from './tree-raster-export.js';
 import {IMAGE_CAPACITY,imageRetryDelay,photoRetryAfter} from './local-image-budget.js';
 import {parseBlocks, parseInline} from './engine.js';
 import {treeWirePath} from './tree-layout.js';
-import {markdownLink, obsidianTagSource, wikiLink, wikiLinkAt, wikiLinkName} from './links.js';
+import {imageFileName, markdownLink, obsidianAnyTagSource, obsidianTagSource, wikiImageName, wikiLink, wikiLinkAt, wikiLinkName} from './links.js';
 
-const marks = {strong: 'strong', emphasis: 'em', delete: 'del', inlineCode: 'code'};
+const marks = {strong: 'strong', emphasis: 'em', delete: 'del', inlineCode: 'code', highlight: 'mark'};
 const svgNamespace = 'http://www.w3.org/2000/svg';
 
 /**
@@ -87,12 +87,14 @@ function wikiTokens(raw, parts) {
 
 // A wikilink is parsed as one character of Unicode's Private Use Area (plane 15), which Markdown leaves as text.
 const tokenBase = 0xF0000;
-const tokenOrTag = new RegExp(`[\\u{F0000}-\\u{FFFFD}]|${obsidianTagSource}`, 'gu');
+const [tokenOrTag, tokenOrAnyTag] = [obsidianTagSource, obsidianAnyTagSource].map(tag => new RegExp(`[\\u{F0000}-\\u{FFFFD}]|${tag}`, 'gu'));
 
-// The wikilinks and embeds of a text (both versions), and its tags (the Obsidian plugin only).
-function appendObsidianText(document, parent, text, tags, tokens) {
+// The wikilinks and embeds of a text (every version), and its tags where `tags` is on; `own`: by Obsidian's exact rules.
+// `embedImage` draws the image of an embed (its target as written, and the text around it) and returns whether it did;
+// without it, images are names like other embeds.
+function appendObsidianText(document, parent, text, tags, tokens, embedImage, own) {
   let index = 0;
-  for (const match of text.matchAll(tokenOrTag)) {
+  for (const match of text.matchAll(own ? tokenOrAnyTag : tokenOrTag)) {
     const [whole, space, tag] = match;
     const token = tag === undefined ? tokens[whole.codePointAt(0) - tokenBase] : null;
     if (tag === undefined ? !token : !tags) continue;
@@ -111,11 +113,12 @@ function appendObsidianText(document, parent, text, tags, tokens) {
     }
     // In a table the `|` of a wikilink is written `\\|`; the backslash is not part of its target.
     const target = token.alias === undefined ? token.target : token.target.replace(/\\$/, '');
-    const name = wikiLinkName(target, token.alias);
+    const name = wikiLinkName(target, token.alias, own);
     const link = token.embed ? null : wikiLink(target);
+    if (token.embed && embedImage?.(target, token.alias, text.slice(0, start), text.slice(index))) continue;
     if (!link) {
-      // Like images, embeds show their name instead of the embedded content.
-      parent.appendChild(document.createTextNode(name));
+      // Embeds show their name instead of the embedded content.
+      parent.appendChild(document.createTextNode(embedImage && token.embed ? wikiImageName(target, token.alias, own) : name));
       continue;
     }
     const element = linkElement(document, link, 'wiki', target.trim());
@@ -129,8 +132,11 @@ function appendObsidianText(document, parent, text, tags, tokens) {
  * Draws formulas, once it has loaded; null for TeX it cannot read. */
 /** @typedef {{ready: boolean, load: () => Promise<unknown>, render: (source: string, font: string) => Element | null}} DiagramRenderer
  * Draws Mermaid diagrams with text in a font family, once it has loaded; null for a source it cannot read. */
-/** @typedef {{obsidianSyntax?: boolean, definitions?: import('./engine.js').LinkDefinitions|null, lines?: boolean, math?: MathRenderer|null, diagrams?: DiagramRenderer|null, font?: string, codeCopyButton?: (text: string) => HTMLButtonElement}} LabelOptions
- * `obsidianSyntax` renders tags too, for the Obsidian plugin. `definitions`, the document's link reference
+/** @typedef {{obsidianSyntax?: boolean, embedImages?: boolean, obsidianMarkdown?: boolean, calloutIcon?: ((type: string) => Element | null) | null, foldCallout?: ((callout: HTMLElement, folded: boolean) => void) | null, definitions?: import('./engine.js').LinkDefinitions|null, lines?: boolean, math?: MathRenderer|null, diagrams?: DiagramRenderer|null, font?: string, codeCopyButton?: (text: string) => HTMLButtonElement}} LabelOptions
+ * `obsidianSyntax` renders tags too. `obsidianMarkdown`, for the Obsidian plugin, reads all of Obsidian's own syntax
+ * (obsidian-syntax.js), `calloutIcon` gives the icon of a type of callout, and `foldCallout` gives one that
+ * can be folded (`[!note]-` starts folded, `[!note]+` open) its button; without it, all are open. `embedImages` shows the images of
+ * Obsidian's embeds (`![[image.png]]`) like Markdown images. `definitions`, the document's link reference
  * definitions, make references (`[text][id]`) links. `lines` is for the text of blocks: its line breaks stay (shown with
  * `white-space: pre-line`), footnote references are shown as they are written, and comments are left out. `math` draws
  * formulas; without it they are text as it is written. `diagrams` draws Mermaid code in the font family `font`; without it, it is code. */
@@ -189,78 +195,145 @@ function diagramElement(document, source, diagrams, font) {
 }
 
 /**
+ * A label or block that Obsidian's syntax leaves nothing to see of (a comment or a block id alone) gets a faint sign in
+ * its place, so its node can be found and edited.
+ * @param {DocumentFragment | HTMLElement} shown @param {string} raw
+ */
+export function markHidden(shown, raw) {
+  if (shown.textContent.trim() || shown.querySelector('svg,img,input,.tree-markdown-image-slot,.tp-rule')) return;
+  const sign = raw.includes('%%') ? '%%…%%' : /(?:^|\s)(\^[a-z\d-]+)\s*$/i.exec(raw)?.[1];
+  if (!sign) return;
+  const element = (shown.ownerDocument ?? globalThis.document).createElement('span');
+  element.className = 'tp-hidden-source';
+  element.textContent = sign;
+  shown.replaceChildren(element);
+}
+
+/**
  * Inline Markdown as DOM nodes. `parse` reads the source; the returned `append` adds inline parts of `parts`.
  * @param {(raw: string) => any[]} parse @param {LabelOptions} options
  */
-function inlineRenderer(document, raw, parse, missingImage, showLiteral, {obsidianSyntax = false, definitions = null, lines = false, math = null, resolveLocalImage = null, claimImage = null, canResolveLocalImage = null, observeLocalImage = null, localImageScope = ()=>null}) {
-  // `inLink`: inside a link, where another link cannot nest; its wikilinks stay text.
-  function append(parent, parts, inLink = false) {
-    for (const part of parts ?? []) {
+function inlineRenderer(document, raw, parse, missingImage, showLiteral, {obsidianSyntax = false, embedImages = false, obsidianMarkdown = false, definitions = null, lines = false, math = null, resolveLocalImage = null, claimImage = null, canResolveLocalImage = null, observeLocalImage = null, localImageScope = ()=>null}) {
+  /**
+   * Adds the place of an image, which the host fills once it is near the viewport. Returns false when the host does not
+   * show this image. `alone`: the image is all of its text.
+   */
+  function appendImage(parent, target, alt, alone, makeFallback) {
+    // Input only identifies the image. The host must return a previously authorized,
+    // host-owned blob URL. Never assign a Markdown URL directly to an image element.
+    if (!resolveLocalImage || !observeLocalImage || !canResolveLocalImage?.(target)) return false;
+    const box=document.createElement('span');
+    // Keep the same text geometry in both the fallback and hydrated states. The shared
+    // export walker measures this label even when the visible photo covers it.
+    const fallback=document.createElement('span');
+    fallback.appendChild(makeFallback());
+    box.className='tree-markdown-image-slot';
+    treeImageTargets.set(box,target);
+    Object.assign(box.style,{display:'inline-flex',position:'relative',verticalAlign:'middle',overflow:'hidden',
+      alignItems:'center',justifyContent:'center',width:alone?'160px':'112px',height:alone?'100px':'68px'});
+    box.appendChild(fallback);parent.appendChild(box);
+    let request;
+    observeLocalImage(box,async current=>{
+      request?.release();
+      const scope=localImageScope();
+      request=resolveLocalImage(target);
+      const blob=await request.loaded;
+      if(!current())return;
+      if(!(blob instanceof Blob)){
+        request?.release();request=null;
+        const retry=imageRetryDelay(blob);
+        return retry?photoRetryAfter(retry):(blob===IMAGE_CAPACITY?false:true);
+      }
+      const lease=await claimImage?.(blob,box);
+      if(!lease){request?.release();request=null;return false;}
+      if(!current()){lease.cancel();return;}
+      const image=document.createElement('img');
+      image.className='tree-markdown-image';image.alt=alt;
+      Object.assign(image.style,{position:'absolute',inset:'0',width:'100%',height:'100%',objectFit:'contain'});
+      image.src=lease.url;
+      fallback.style.visibility='hidden';
+      box.appendChild(image);
+      displayedTreeImages.set(box,{image,blob,scope});
+      lease.commit(image);
+      return true;
+    },()=>{displayedTreeImages.delete(box);box.querySelector('img.tree-markdown-image')?.remove();fallback.style.visibility='';request?.release();request=null});
+    return true;
+  }
+
+  /**
+   * Whether nothing is beside the part at `at` in the direction `step`, up to the end of the text, or of the line where
+   * line breaks are shown. What is hidden stands beside nothing. `outer` goes on beside the element the parts are in
+   * (`words **![[a.png]]**`).
+   */
+  function nothingBeside(parts, at, step, outer) {
+    for (let index = at + step; parts[index]; index += step) {
+      const {type, value} = parts[index];
+      if (type === 'inlineComment' || type === 'blockId') continue;
+      if (type === 'break' && lines) return true;
+      if (type !== 'text') return false;
+      const rows = lines ? value.split('\n') : [value];
+      if ((step < 0 ? rows.at(-1) : rows[0]).trim()) return false;
+      if (rows.length > 1) return true;
+    }
+    return outer ? outer(step) : true;
+  }
+  const standsAlone = (parts, at, outer) => nothingBeside(parts, at, -1, outer) && nothingBeside(parts, at, 1, outer);
+
+  // `inLink`: inside a link, where another link cannot nest; its wikilinks stay text. `outer`: see nothingBeside.
+  function append(parent, parts, inLink = false, outer = null) {
+    for (const [at, part] of (parts ?? []).entries()) {
+      const beside = step => nothingBeside(parts, at, step, outer);
       const tag = marks[part.type];
       if (tag) {
         const element = document.createElement(tag);
         if (part.type === 'inlineCode') element.textContent = part.value;
-        else append(element, part.children, inLink);
+        else append(element, part.children, inLink, beside);
+        if (part.color) element.dataset.highlight = part.color;
         parent.appendChild(element);
       } else if ((part.type === 'link' || part.type === 'linkReference') && !inLink && markdownLink(destination(part))) {
         const link = linkElement(document, markdownLink(destination(part)), 'markdown', destination(part));
-        append(link, part.children, true);
+        append(link, part.children, true, beside);
         parent.appendChild(link);
       } else if (part.type === 'image' || part.type === 'imageReference') {
         const target = part.type === 'image' ? part.url : definitions?.urls.get(part.identifier);
-        // Input only identifies the image. The host must return a previously authorized,
-        // host-owned blob URL. Never assign a Markdown URL directly to an image element.
-        if(target&&resolveLocalImage&&observeLocalImage&&canResolveLocalImage?.(target)){
-          const box=document.createElement('span');
-          // Keep the same text geometry in both the fallback and hydrated states. The shared
-          // export walker measures this label even when the visible photo covers it.
-          const fallback=document.createElement('span');
-          fallback.appendChild(part.alt ? document.createTextNode(part.alt) : missingImage());
-          box.className='tree-markdown-image-slot';
-          treeImageTargets.set(box,target);
-          Object.assign(box.style,{display:'inline-flex',position:'relative',verticalAlign:'middle',overflow:'hidden',
-            alignItems:'center',justifyContent:'center',width:parts.length===1?'160px':'112px',height:parts.length===1?'100px':'68px'});
-          box.appendChild(fallback);parent.appendChild(box);
-          let request;
-          observeLocalImage(box,async current=>{
-            request?.release();
-            const scope=localImageScope();
-            request=resolveLocalImage(target);
-            const blob=await request.loaded;
-            if(!current())return;
-            if(!(blob instanceof Blob)){
-              request?.release();request=null;
-              const retry=imageRetryDelay(blob);
-              return retry?photoRetryAfter(retry):(blob===IMAGE_CAPACITY?false:true);
-            }
-            const lease=await claimImage?.(blob,box);
-            if(!lease){request?.release();request=null;return false;}
-            if(!current()){lease.cancel();return;}
-            const image=document.createElement('img');
-            image.className='tree-markdown-image';image.alt=part.alt||'';
-            Object.assign(image.style,{position:'absolute',inset:'0',width:'100%',height:'100%',objectFit:'contain'});
-            image.src=lease.url;
-            fallback.style.visibility='hidden';
-            box.appendChild(image);
-            displayedTreeImages.set(box,{image,blob,scope});
-            lease.commit(image);
-            return true;
-          },()=>{displayedTreeImages.delete(box);box.querySelector('img.tree-markdown-image')?.remove();fallback.style.visibility='';request?.release();request=null});
-        }else{
-          parent.appendChild(part.alt ? document.createTextNode(part.alt) : missingImage());
-        }
+        const name = part.alt || embedImages && target && imageFileName(target);
+        const fallback = () => name ? document.createTextNode(name) : missingImage();
+        const alone = embedImages ? standsAlone(parts, at, outer) : parts.length === 1;
+        if (!target || !appendImage(parent, target, part.alt || '', alone, fallback)) parent.appendChild(fallback());
       } else if (part.type === 'inlineMath') {
         parent.appendChild(math ? mathElement(document, part, math) : document.createTextNode(mathSource(part)));
       } else if (part.type === 'break') {
         parent.appendChild(document.createTextNode(lines ? '\n' : ' '));
+      } else if (part.type === 'inlineComment' || part.type === 'blockId') {
+        continue;
+      } else if (part.type === 'inlineFootnote') {
+        // The tree has no foot of the page: the text of the note stands in its place.
+        const note = document.createElement('span');
+        note.className = 'tp-footnote';
+        note.append('[');
+        append(note, part.children, inLink, () => false);
+        note.append(']');
+        parent.appendChild(note);
+      } else if (part.type === 'footnoteReference' && definitions?.footnotes?.has(part.identifier)) {
+        const number = document.createElement('sup');
+        number.className = 'tp-footnote-number';
+        number.textContent = `[${definitions.footnotes.get(part.identifier)}]`;
+        parent.appendChild(number);
       } else if (lines && part.type === 'footnoteReference') {
         parent.appendChild(document.createTextNode(`[^${part.label ?? part.identifier}]`));
       } else if (lines && part.type === 'html' && part.value.startsWith('<!--')) {
         continue;
       } else if (part.children) {
-        append(parent, part.children, inLink);
+        append(parent, part.children, inLink, beside);
       } else if (part.type === 'text' && !inLink) {
-        appendObsidianText(document, parent, part.value, obsidianSyntax, tokens);
+        // An embed is given to the host as the Markdown destination of the same file, so both forms are resolved alike.
+        const embedImage = embedImages ? (target, alias, before, after) => {
+          const name = wikiImageName(target, alias, obsidianMarkdown);
+          const around = [...parts.slice(0, at), {type: 'text', value: before}, null, {type: 'text', value: after}, ...parts.slice(at + 1)];
+          return appendImage(parent, encodeURIComponent(target.trim()), name, standsAlone(around, at + 1, outer),
+            () => document.createTextNode(name));
+        } : null;
+        appendObsidianText(document, parent, part.value, obsidianSyntax, tokens, embedImage, obsidianMarkdown);
       } else if (part.type === 'text' || (showLiteral && part.value)) {
         parent.appendChild(document.createTextNode(part.value || ''));
       }
@@ -284,8 +357,9 @@ function inlineRenderer(document, raw, parse, missingImage, showLiteral, {obsidi
  */
 export function renderTreeLabel(document, raw, missingImage, showLiteral = false, options = {}) {
   const fragment = document.createDocumentFragment();
-  const {parts, append} = inlineRenderer(document, raw, source => parseInline(source, options.definitions), missingImage, showLiteral, options);
+  const {parts, append} = inlineRenderer(document, raw, source => parseInline(source, options.definitions, options.obsidianMarkdown), missingImage, showLiteral, options);
   append(fragment, parts);
+  if (options.obsidianMarkdown) markHidden(fragment, raw);
   return fragment;
 }
 
@@ -297,7 +371,7 @@ export function renderTreeLabel(document, raw, missingImage, showLiteral = false
  */
 export function renderTreeBlock(document, raw, missingImage, options = {}) {
   const fragment = document.createDocumentFragment();
-  const {parts, append} = inlineRenderer(document, raw, source => parseBlocks(source, options.definitions), missingImage, true, {...options, lines: true});
+  const {parts, append} = inlineRenderer(document, raw, source => parseBlocks(source, options.definitions, options.obsidianMarkdown), missingImage, true, {...options, lines: true});
   const create = (parent, tag, className) => {
     const element = document.createElement(tag);
     if (className) element.className = className;
@@ -331,16 +405,48 @@ export function renderTreeBlock(document, raw, missingImage, options = {}) {
         parent.appendChild(box);
       }
       else if (block.type === 'math') parent.appendChild(options.math ? mathElement(document, block, options.math) : document.createTextNode(mathSource(block)));
+      else if (block.callout) appendCallout(parent, block);
       else if (block.type === 'blockquote') appendBlocks(create(parent, 'blockquote', 'tp-quote'), block.children);
       else if (block.type === 'thematicBreak') create(parent, 'div', 'tp-rule');
       else if (block.type === 'list') appendList(parent, block);
       else if (block.type === 'table') appendTable(parent, block);
       else if (block.type === 'footnoteDefinition') {
         const item = create(parent, 'div', 'tp-item');
-        create(item, 'span', 'tp-marker').textContent = `[^${block.label ?? block.identifier}]`;
+        const number = options.definitions?.footnotes?.get(block.identifier);
+        create(item, 'span', 'tp-marker').textContent = number ? `[${number}]` : `[^${block.label ?? block.identifier}]`;
         appendBlocks(create(item, 'div'), block.children);
       }
     }
+  }
+
+  // A callout has the classes and attributes of Obsidian's own, so its theme and snippets color it.
+  function appendCallout(parent, {callout, children: [first, ...rest]}) {
+    const element = create(parent, 'div', 'callout');
+    Object.assign(element.dataset, {callout: callout.type, calloutMetadata: callout.metadata, calloutFold: callout.fold});
+    const title = create(element, 'div', 'callout-title'), icon = options.calloutIcon?.(callout.type);
+    if (icon) create(title, 'div', 'callout-icon').append(icon);
+    // The title is the rest of the first line; the marker stands at the start of the paragraph's first text.
+    const line = [], more = [...first.children], head = {...more.shift()};
+    head.value = head.value.slice(callout.marker);
+    more.unshift(head);
+    for (let part = more.shift(); part; part = more.shift()) {
+      if (part.type === 'break') break;
+      const end = part.type === 'text' ? part.value.indexOf('\n') : -1;
+      line.push(end < 0 ? part : {...part, value: part.value.slice(0, end)});
+      if (end < 0) continue;
+      if (end + 1 < part.value.length) more.unshift({...part, value: part.value.slice(end + 1)});
+      break;
+    }
+    const inner = create(title, 'div', 'callout-title-inner');
+    append(inner, line);
+    if (!inner.textContent.trim() && !inner.children.length) {
+      const name = callout.type.replaceAll('-', ' ');
+      inner.textContent = name[0].toUpperCase() + name.slice(1);
+    }
+    const blocks = more.length ? [{...first, children: more}, ...rest] : rest;
+    if (!blocks.length) return;
+    appendBlocks(create(element, 'div', 'callout-content'), blocks);
+    if (callout.fold) options.foldCallout?.(element, callout.fold === '-');
   }
 
   function appendList(parent, list) {
@@ -365,6 +471,8 @@ export function renderTreeBlock(document, raw, missingImage, options = {}) {
     const body = create(create(parent, 'table', 'tp-table'), 'tbody');
     const widths = [];
     table.children.forEach((row, index) => {
+      // Obsidian's block id right below a table is no row of it.
+      if (index && row.children.length === 1 && row.children[0].children.every(({type}) => type === 'blockId') && row.children[0].children.length) return;
       const line = create(body, 'tr');
       // A row can have fewer cells than the header.
       for (let column = 0; column < Math.max(row.children.length, table.align?.length ?? 0); column++) {
@@ -380,6 +488,7 @@ export function renderTreeBlock(document, raw, missingImage, options = {}) {
   }
 
   appendBlocks(fragment, parts);
+  if (options.obsidianMarkdown) markHidden(fragment, raw);
   return fragment;
 }
 
@@ -393,9 +502,12 @@ export function renderTreeBlock(document, raw, missingImage, options = {}) {
 export function positionTreeElements(stage, wires, nodes, {width, height}, color) {
   stage.style.width = `${width}px`;
   stage.style.height = `${height}px`;
-  wires.setAttribute('width', String(width));
-  wires.setAttribute('height', String(height));
-  wires.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  // Only values that differ are written: an SVG attribute such as a path's `d` is a style property, and writing it, even
+  // unchanged, recalculates the style of every line, which in a large tree costs more than the rest of a redraw (#436).
+  const write = (element, name, value) => { if (element.getAttribute(name) !== value) element.setAttribute(name, value); };
+  write(wires, 'width', String(width));
+  write(wires, 'height', String(height));
+  write(wires, 'viewBox', `0 0 ${width} ${height}`);
 
   let wireIndex = 0;
   for (const node of nodes) {
@@ -410,7 +522,7 @@ export function positionTreeElements(stage, wires, nodes, {width, height}, color
       path.setAttribute('fill', 'none');
       wires.appendChild(path);
     }
-    path.setAttribute('d', treeWirePath(node.parent, node));
+    write(path, 'd', treeWirePath(node.parent, node));
   }
   while (wires.children.length > wireIndex) wires.lastElementChild?.remove();
 }

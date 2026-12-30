@@ -125,6 +125,10 @@ export async function createTreePdf({wires, boxes}, {width, height, x: left = 0,
   const y = offset => originY - offset * scale;
 
   const embeddedPhotos=new Map();
+  // The shapes drawn so far in each box, with the opaque colors they show.
+  const paintedShapes = new Map(boxes.map(box => [box, /** @type {{x: number, y: number, w: number, h: number, color: string}[]} */ ([])]));
+  const behindAt = (box, px, py) => paintedShapes.get(box).findLast(({x, y, w, h}) => px >= x && px <= x + w && py >= y && py <= y + h)?.color
+    ?? (box.drawCard === false ? '#fff' : box.color);
   // Edges and node shapes are PDF paths, and labels are actual PDF text.
   for (const wire of wires) {
     page.drawSvgPath(wire.path, {x: originX, y: originY, scale, borderColor: pdfColor(wire.color), borderWidth: wire.width});
@@ -133,8 +137,11 @@ export async function createTreePdf({wires, boxes}, {width, height, x: left = 0,
     if (box.drawCard !== false)
       page.drawSvgPath(roundedBox(box.w, box.h, box.radius), {x: x(box.x), y: y(box.y), scale, color: pdfColor(box.color)});
     const behind = box.drawCard === false ? '#fff' : box.color;
+    // A translucent background lies on the ones drawn before it, such as that of the callout around it.
     for (const shape of box.shapes) {
-      page.drawRectangle({x: x(shape.x), y: y(shape.y + shape.h), width: shape.w * scale, height: shape.h * scale, color: pdfColor(shape.color, behind)});
+      const color = pdfColor(shape.color, behindAt(box, shape.x + shape.w / 2, shape.y + shape.h / 2));
+      paintedShapes.get(box).push({...shape, color: `rgb(${[color.red, color.green, color.blue].map(part => Math.round(part * 255)).join(',')})`});
+      page.drawRectangle({x: x(shape.x), y: y(shape.y + shape.h), width: shape.w * scale, height: shape.h * scale, color});
     }
     for (const task of box.tasks) {
       const {square, fill, border, check} = taskShapes(task);
@@ -161,7 +168,7 @@ export async function createTreePdf({wires, boxes}, {width, height, x: left = 0,
     }
   }
 
-  const lines = boxes.flatMap(box => box.lines.map(line => ({...line, behind: box.drawCard === false ? '#fff' : box.color})));
+  const lines = boxes.flatMap(box => box.lines.map(line => ({...line, behind: behindAt(box, (line.left + line.right) / 2, line.top + line.height / 2)})));
   let missingGlyphs = false;
   if (lines.length) {
     const coverage = new Map();

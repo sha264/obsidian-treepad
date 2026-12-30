@@ -1,4 +1,5 @@
 import {isCloud, metaTime} from './cloud-records.js';
+import {sourceOf} from './document-sources.js';
 
 export const isFolder = record => record?.kind === 'folder';
 export const isTrashed = record => typeof record?.deletedAt === 'number';
@@ -9,9 +10,12 @@ export function validFolderName(name) {
   return !!trimmed && trimmed !== '.' && trimmed !== '..' && !trimmed.includes('/');
 }
 
-/** Whether two records belong to the device or to the same cloud account. */
+/**
+ * Whether two records belong to the same storage: the device, the same cloud account, or the files on disk (the
+ * desktop app's local source), so folders, moves and links never mix them.
+ */
 export function sameLibrarySection(left, right) {
-  return isCloud(left) === isCloud(right) && (!isCloud(left) || left.account === right.account);
+  return sourceOf(left) === sourceOf(right) && (!isCloud(left) || left.account === right.account);
 }
 
 /** The effective hierarchy of a metadata snapshot. Broken parent links never hide their children. */

@@ -1,5 +1,5 @@
 // Cloud documents in the IndexedDB document library (docs/SYNC-PLAN.md). A cloud record is an ordinary library
-// record with `source: 'cloud'` and the Auth0 `sub` of its account. Its text is a Yjs document (document-body.js)
+// record with `source: 'cloud'` and the Firebase UID of its account. Its text is a Yjs document (document-body.js)
 // that the server keeps in a Durable Object; the server's D1 keeps its name and the other metadata.
 // `metaAt` is when its name or trash state last changed (the newest change wins between devices). `cloud` holds what
 // the server confirmed: `sentAt`, the `metaAt` of the metadata the server last took, and `unsaved`, set while the text

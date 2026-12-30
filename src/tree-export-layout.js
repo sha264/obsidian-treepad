@@ -1,5 +1,15 @@
 import {displayedTreeImages,treeImageTargets} from './tree-raster-export.js';
 
+/** A color an SVG viewer without CSS Color 4 reads too: Obsidian mixes its translucent fills in OKLCH. */
+function plainColor(value, metrics) {
+  if (!/^okl(?:ch|ab)\(/.test(value)) return value;
+  metrics.clearRect(0, 0, 1, 1);
+  metrics.fillStyle = value;
+  metrics.fillRect(0, 0, 1, 1);
+  const [red, green, blue, alpha] = metrics.getImageData(0, 0, 1, 1).data;
+  return `rgba(${red}, ${green}, ${blue}, ${Number((alpha / 255).toFixed(3))})`;
+}
+
 function measureLabel(label, stageRect, zoom, metrics, range, segmenter, includePhotos=false) {
   // The text in the SVG of a formula or diagram is in units of its own (measureDrawings).
   const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT,
@@ -19,7 +29,11 @@ function measureLabel(label, stageRect, zoom, metrics, range, segmenter, include
     const bold = Number(style.fontWeight) >= 600;
     const italic = style.fontStyle !== 'normal';
     const color = style.color;
-    const background = style.backgroundColor === 'rgba(0, 0, 0, 0)' ? null : style.backgroundColor;
+    // A highlight is behind all of its text, bold or linked too.
+    const highlight = parent.closest('mark');
+    const fill = [style, ...highlight ? [getComputedStyle(highlight)] : []]
+      .map(({backgroundColor}) => backgroundColor).find(color => color !== 'rgba(0, 0, 0, 0)');
+    const background = fill ? plainColor(fill, metrics) : null;
     // Links keep their underline in the PDF and PNG; Obsidian's tags, shown in the tag color, have none.
     const underline = Boolean(parent.closest('.tp-link'));
     // An external link opens from the PDF too: its address as the browser normalized it (ASCII, percent-encoded).
@@ -74,12 +88,12 @@ function measureTasks(area, stageRect, zoom) {
 
 // The boxes of a body as filled rectangles: the background of code and table headings, the line beside a quote, rules,
 // and the borders of table cells.
-function measureShapes(area, stageRect, zoom) {
+function measureShapes(area, stageRect, zoom, metrics) {
   const shapes = [];
   const add = (x, y, w, h, color) => {
-    if (w > 0 && h > 0) shapes.push({x, y, w, h, color});
+    if (w > 0 && h > 0) shapes.push({x, y, w, h, color: plainColor(color, metrics)});
   };
-  for (const element of area.querySelectorAll('pre, blockquote, .tp-diagram, .tp-rule, th, td')) {
+  for (const element of area.querySelectorAll('pre, blockquote, .callout, .callout-content, .tp-diagram, .tp-rule, th, td')) {
     const rect = element.getBoundingClientRect(), style = getComputedStyle(element);
     const x = (rect.left - stageRect.left) / zoom, y = (rect.top - stageRect.top) / zoom;
     const w = rect.width / zoom, h = rect.height / zoom;
@@ -179,7 +193,7 @@ function measureSvgText(element, matrix, svg, segmenter) {
  */
 function measureDrawings(area, stageRect, zoom, segmenter) {
   const paths = [], lines = [];
-  for (const svg of area.querySelectorAll('.tp-math mjx-container > svg, .tp-diagram > svg')) {
+  for (const svg of area.querySelectorAll('.tp-math mjx-container > svg, .tp-diagram > svg, .callout-icon > svg, .callout-fold > svg')) {
     const box = svg.getBoundingClientRect(), view = svg.getAttribute('viewBox') ? svg.viewBox.baseVal : null;
     if (!box.width) continue;
     const scale = view ? box.width / view.width / zoom : 1;
@@ -262,7 +276,7 @@ export function measureTreeForExport(stage, nodes, zoom, included = null, includ
     }):null;
     return {x, y, w, h, ...photoSlots&&{photoSlots}, radius: source.type === 'virtual' && !shown ? 4 : 6,
       color: getComputedStyle(element).getPropertyValue('--node-background').trim(),
-      shapes: body ? measureShapes(body, stageRect, zoom) : [],
+      shapes: body ? measureShapes(body, stageRect, zoom, metrics) : [],
       tasks: [...shown ? measureTasks(label, stageRect, zoom) : [], ...body ? measureTasks(body, stageRect, zoom) : []],
       paths: drawings.flatMap(({paths}) => paths),
       lines: [...drawings.flatMap(({lines}) => lines), ...label ? measureLabel(label, stageRect, zoom, metrics, range, segmenter,includePhotos) : [],

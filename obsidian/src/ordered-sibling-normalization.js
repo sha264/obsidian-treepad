@@ -16,7 +16,7 @@ export function reconcileOrderedSiblingSwap(planned, text, focusOffset) {
   if (moved?.type !== 'item') return null;
   /** @type {ParsedDocument} */
   let actual;
-  try { actual = parseDocument(text, {blocks: planned.hasBlocks}); }
+  try { actual = parseDocument(text, {blocks: planned.hasBlocks, obsidian: planned.obsidian}); }
   catch { return null; }
   /** @param {MarkdownNode[]} nodes */
   const index = nodes => new Map(nodes.map((node, i) => [node, i]));
